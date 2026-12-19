@@ -1,12 +1,15 @@
 /* Game simulation; no DOM dependencies. */
 (function(root){
 'use strict';
-const TAU=Math.PI*2, PERIOD=12, DURATION=180;
+const D=typeof module==='object'&&module.exports?require('./director.js'):root.ColdDirector;
+const TAU=Math.PI*2, PERIOD=12, DURATION=D.modes.short.duration;
 const mods=[
  {name:'パルス',icon:'✦',color:'#dcff7d',period:.34,text:'最寄りの敵へ連射'},
  {name:'オービット',icon:'◉',color:'#79e7fa',period:.46,text:'周囲を回るブレード'},
  {name:'ノヴァ',icon:'◎',color:'#ff85c0',period:1.16,text:'近距離に広がる衝撃波'},
- {name:'プリズム',icon:'◇',color:'#ffd084',period:.69,text:'前方の扇形に散弾'}
+ {name:'プリズム',icon:'◇',color:'#ffd084',period:.69,text:'前方の扇形に散弾'},
+ {name:'アーク',icon:'ϟ',color:'#a5ddff',period:.82,text:'照準先の敵から周囲に連鎖放電'},
+ {name:'シーカー',icon:'⟐',color:'#c5ffa4',period:.92,text:'照準方向へ飛び、敵に曲がる追尾弾'}
 ];
 const ranks=[
  {name:'NORMAL',chance:.65,power:1,area:1,interval:1,color:'#c7d0e2'},
@@ -23,10 +26,10 @@ function roll(rng,previous=-1){
 function stats(s){
  const rank=ranks[s.rank], index=s.slot;
  return {
-  damage:[16,24,39,13][index]*s.power*rank.power,
+  damage:[16,24,39,13,24,27][index]*s.power*rank.power,
   interval:mods[index].period*rank.interval/s.haste,
-  range:index===1?89*rank.area:index===2?155*rank.area:null,
-  count:index===0?1+Number(s.rank>0):index===3?5+2*s.rank:null,
+  range:index===1?89*rank.area*s.lens:index===2?155*rank.area*s.lens:null,
+  count:index===0?1+Number(s.rank>0):index===3?5+2*s.rank:index===4?3+s.rank:index===5?2+s.rank:null,
  };
 }
 const waves=[
@@ -40,12 +43,14 @@ const waves=[
 const DASH_COOLDOWN=3.2;
 const FIELD={width:2350,height:1560};
 const sectors=[{name:'観測アンテナ',tag:'ARRAY / NW',color:'#88dccd'},{name:'冷却区画',tag:'COOLANT / NE',color:'#88b9f1'},{name:'貨物ヤード',tag:'CARGO / SW',color:'#edb383'},{name:'送信施設',tag:'RELAY / SE',color:'#bdabfa'}];
-const difficulties={standard:{hp:1,pace:1,speed:1,score:1},overdrive:{hp:1.34,pace:.86,speed:1.20,score:1.5}};
+const difficulties={cadet:{hp:.8,pace:1.16,speed:.9,damage:.76,score:.7},standard:{hp:1,pace:1,speed:1,damage:1,score:1},overdrive:{hp:1.34,pace:.86,speed:1.20,damage:1.08,score:1.5},nightmare:{hp:1.55,pace:.77,speed:1.28,damage:1.27,score:2}};
 const builds={
  echo:{name:'残響',code:'ECHO',icon:'◎',color:'#d0b5ff',
   desc:['攻撃が0.23秒後に残り、もう一度当たる。','残響が2回発生。','2回目が広がり、より強くなる。']},
  phase:{name:'位相',code:'PHASE',icon:'↯',color:'#8cf7de',
-  desc:['ダッシュで敵に当たる軌跡を残す。','幅が広がり、軌跡が長く残る。','さらにダッシュの終点で衝撃波。']}
+  desc:['ダッシュで敵に当たる軌跡を残す。','幅が広がり、軌跡が長く残る。','さらにダッシュの終点で衝撃波。']},
+ surge:{name:'過給',code:'SURGE',icon:'✺',color:'#ffc484',
+  desc:['武器が変わる瞬間に衝撃波。','衝撃波が拡大し、次の被弾を1回防ぐ。','少し遅れて、さらに大きな衝撃波。']}
 };
 const buildTier=level=>level>=7?3:level>=4?2:1;
 const upgrades=[
@@ -55,13 +60,17 @@ const upgrades=[
  {name:'マグネット',text:'結晶の回収範囲 +45',apply:s=>s.magnet+=45},
  {name:'リペア',text:'最大体力 +15、体力を45回復',apply:s=>{s.maxHp+=15;s.hp=Math.min(s.maxHp,s.hp+45)}},
  {name:'位相リレー',text:'ダッシュの再使用時間 -0.45秒（下限1.3秒）',apply:s=>s.dashMax=Math.max(1.3,s.dashMax-.45)},
- {name:'再生回路',text:'結晶を10個拾うたびに体力4回復',apply:s=>s.regen+=4}
+ {name:'再生回路',text:'結晶を10個拾うたびに体力4回復',apply:s=>s.regen+=4},
+ {name:'集光レンズ',text:'範囲攻撃とアークの連鎖距離 +15%',apply:s=>s.lens+=.15},
+ {name:'偏向装甲',text:'被ダメージ -2（最低3）',apply:s=>s.armor+=2},
+ {name:'再装填セル',text:'武器が切り替わるたびに体力5回復',apply:s=>s.swapHeal+=5}
 ];
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-function create(w=960,h=600,rng=Math.random,difficulty='standard'){
+function create(w=960,h=600,rng=Math.random,difficulty='standard',mode='short'){
  const tuning=difficulties[difficulty]??difficulties.standard;
- return {w,h,rng,tuning,phase:'playing',t:0,slot:0,rank:0,round:0,swapFlash:0,player:{x:w/2,y:h/2,aim:0,heading:0,manualAim:false},hp:100,maxHp:100,inv:0,kills:0,level:1,xp:0,need:6,power:1,speed:1,haste:1,magnet:62,cd:0,spawnCd:.3,enemies:[],gems:[],shots:[],bolts:[],fx:[],choices:[],events:[],wave:0,elites:0,cores:0,score:0,chain:0,maxChain:0,chainLeft:0,regen:0,pickups:0,dashCd:0,dashMax:DASH_COOLDOWN,dashLeft:0,dashX:0,dashY:0,build:null,buildTier:0,echoes:[],paths:[],activePath:null,waveFlash:2,choicesTaken:[]};
+ const runMode=Object.hasOwn(D.modes,mode)?mode:'short';
+ return {w,h,rng,tuning,mode:runMode,duration:D.modes[runMode].duration,finalDefeated:false,phase:'playing',t:0,slot:0,rank:0,round:0,swapFlash:0,player:{x:w/2,y:h/2,aim:0,heading:0,manualAim:false},hp:100,maxHp:100,inv:0,kills:0,level:1,xp:0,need:6,power:1,speed:1,haste:1,magnet:62,cd:0,spawnCd:.3,enemies:[],reinforcements:[],gems:[],shots:[],bolts:[],fx:[],choices:[],events:[],wave:0,elites:0,cores:0,score:0,chain:0,maxChain:0,chainLeft:0,regen:0,lens:1,armor:0,swapHeal:0,shield:false,surgeAt:null,pickups:0,dashCd:0,dashMax:DASH_COOLDOWN,dashLeft:0,dashX:0,dashY:0,build:null,buildTier:0,echoes:[],paths:[],activePath:null,waveFlash:2,choicesTaken:[]};
 }
 function setView(s,w,h){
  s.view={w:Math.min(s.w,w),h:Math.min(s.h,h)};
@@ -72,16 +81,18 @@ function camera(s,w=s.view?.w??s.w,h=s.view?.h??s.h){
 function sectorIndex(s){
  return Number(s.player.x>=s.w/2)+2*Number(s.player.y>=s.h/2);
 }
-function createWorld(viewW,viewH,rng=Math.random,difficulty='standard'){
- const s=create(FIELD.width,FIELD.height,rng,difficulty);
+function createWorld(viewW,viewH,rng=Math.random,difficulty='standard',mode='short'){
+ const factor=mode==='expedition'?1.18:1;
+ const s=create(Math.round(FIELD.width*factor),Math.round(FIELD.height*factor),rng,difficulty,mode);
  setView(s,viewW,viewH);
  s.sector=-1;
  s.caches=[
-  {x:FIELD.width*.24,y:FIELD.height*.23,type:'repair',used:false},
-  {x:FIELD.width*.75,y:FIELD.height*.25,type:'xp',used:false},
-  {x:FIELD.width*.23,y:FIELD.height*.74,type:'xp',used:false},
-  {x:FIELD.width*.77,y:FIELD.height*.72,type:'repair',used:false}
+  {x:s.w*.24,y:s.h*.23,type:'repair',used:false},
+  {x:s.w*.75,y:s.h*.25,type:'xp',used:false},
+  {x:s.w*.23,y:s.h*.74,type:'xp',used:false},
+  {x:s.w*.77,y:s.h*.72,type:'repair',used:false}
  ];
+ if(s.mode==='expedition')s.caches.push({x:s.w*.5,y:s.h*.14,type:'repair',used:false},{x:s.w*.5,y:s.h*.86,type:'xp',used:false});
  return s;
 }
 function spawnPoint(s){
@@ -101,23 +112,24 @@ function resize(s,w,h){
  for(const o of [s.player,...s.enemies,...s.gems,...s.shots,...s.bolts,...s.fx]){o.x*=x;o.y*=y;}
  s.w=w;s.h=h;
 }
-function spawn(s,boss=false){
- const p=spawnPoint(s);
- const q=s.rng();
- const kind=boss?3:(s.wave>=2&&q<.16?4:s.wave>=1&&q<.36?2:q<.64?1:0);
- const spec=[[10,25,57,10,1],[8,17,91,8,1],[16,62,40,16,3],[27,s.wave===5?410:275,53,20,11],[12,43,54,12,3]][kind];
- const hp=Math.round(spec[1]*(boss?1:1+.09*s.wave)*s.tuning.hp);
- s.enemies.push({x:p[0],y:p[1],kind,r:spec[0],hp,max:hp,speed:(spec[2]+(boss?0:Math.min(16,s.t*.1)))*s.tuning.speed,damage:spec[3],value:spec[4],hit:0,fire:1.65+s.rng()*.65,wind:0,angle:0});
+function spawn(s,forceKind=null,x=null,y=null){
+ const p=x!=null?[x,y]:spawnPoint(s),kind=forceKind??D.enemyKind(s.rng(),s.wave,s.mode);
+ const spec=D.profile(kind,s.wave,s.mode);
+ const hp=Math.round(spec.hp*s.tuning.hp);
+ s.enemies.push({x:p[0],y:p[1],kind,r:spec.r,hp,max:hp,speed:spec.speed*s.tuning.speed,damage:spec.damage,value:spec.value,spec,hit:0,fire:1.45+s.rng()*.55,wind:0,angle:0,cycle:0,charge:0});
 }
+function isBoss(kind){return kind===3||kind===7||kind===8;}
 function hit(s,e,n,rank=-1){
  if(e.hp<=0)return;
  e.hp-=n*s.power*(rank<0?1:ranks[rank].power);e.hit=.095;
  if(e.hp>0)return;
  s.kills++;s.events.push('kill');s.chain++;s.maxChain=Math.max(s.maxChain,s.chain);s.chainLeft=3.6;
- s.score+=Math.round((e.kind===3?750:e.kind===4?180:e.kind===2?130:90)*Math.min(4,1+Math.floor((s.chain-1)/4))*s.tuning.score);
- s.gems.push({x:e.x,y:e.y,value:e.value,core:e.kind===3});
- if(s.fx.length<120)s.fx.push({x:e.x,y:e.y,kind:'pop',color:e.kind===3?'#ffd084':'#ff85c0',life:.26,max:.26});
- if(e.kind===3)s.events.push('bossDown');
+ s.score+=Math.round((e.kind===8?2400:isBoss(e.kind)?850:e.kind===4?180:e.kind===2?130:90)*Math.min(4,1+Math.floor((s.chain-1)/4))*s.tuning.score);
+ s.gems.push({x:e.x,y:e.y,value:e.value,core:isBoss(e.kind)});
+ if(s.fx.length<120)s.fx.push({x:e.x,y:e.y,kind:'pop',color:isBoss(e.kind)?'#ffd084':'#ff85c0',life:.26,max:.26});
+ if(isBoss(e.kind))s.events.push('bossDown');
+ if(e.kind===8){s.finalDefeated=true;s.events.push('finalDown');}
+ if(e.spec?.splitCount&&s.enemies.length<122){for(let i=0;i<e.spec.splitCount;i++){const a=i*TAU/e.spec.splitCount;s.reinforcements.push({x:e.x+Math.cos(a)*16,y:e.y+Math.sin(a)*16});}}
 }
 function release(s,o,factor=1,spread=1,echo=false){
  const {slot,rank,aim,x,y}=o,mod=mods[slot],r=ranks[rank],origin={x,y};
@@ -129,12 +141,34 @@ function release(s,o,factor=1,spread=1,echo=false){
   if(spread>1&&echo)fire(aim-.15,11,1,550);
  }
  if(slot===1||slot===2){
-  const reach=(slot===1?89:155)*r.area*spread;
+  const reach=(slot===1?89:155)*r.area*spread*s.lens;
   for(const e of s.enemies)if(dist(origin,e)<reach+e.r)hit(s,e,(slot===1?24:39)*factor,rank);
   const life=slot===1?.19:.43;
   s.fx.push({x,y,kind:slot===1?'orbit':'nova',rank,reach,color,life,max:life});
  }
  if(slot===3){for(let i=-(2+rank);i<=2+rank;i++)fire(aim+i*.14*spread,13,2,460);}
+ if(slot===4){
+  const points=[origin],taken=new Set();let prev=origin;
+  for(let j=0;j<3+rank;j++){
+   let best=null,distBest=(j===0?308:126*s.lens)*r.area;
+   for(const en of s.enemies){
+    if(en.hp<=0||taken.has(en))continue;
+    const ds=dist(en,prev);
+    if(j===0&&ds>35&&Math.cos(Math.atan2(en.y-y,en.x-x)-aim)<.62)continue;
+    if(ds<distBest){distBest=ds;best=en;}
+   }
+   if(!best)break;
+   prev={x:best.x,y:best.y};points.push(prev);taken.add(best);hit(s,best,24*factor*(1-j*.09),rank);
+  }
+  if(points.length===1)points.push({x:x+Math.cos(aim)*48,y:y+Math.sin(aim)*48});
+  s.fx.push({x,y,kind:'arc',points,color,life:.19,max:.19});
+ }
+ if(slot===5){
+  for(let j=0;j<2+rank;j++){
+   const a=aim+(j-(1+rank)/2)*.165*spread;
+   s.shots.push({x,y,vx:Math.cos(a)*335,vy:Math.sin(a)*335,life:1.44,r:5.5,damage:27*factor,pierce:1,color,rank,slot,echo,homing:true,seen:new Set()});
+  }
+ }
  if(echo)s.fx.push({x,y,kind:'echoPing',color,life:.33,max:.33});
 }
 function attack(s){
@@ -181,20 +215,29 @@ function choose(s,id){
 }
 function harm(s,damage){
  if(s.inv>0||s.dashLeft>0)return;
- s.hp=Math.max(0,s.hp-damage);s.inv=.71;s.events.push('hit');s.chain=0;s.chainLeft=0;
+ if(s.shield){s.shield=false;s.inv=.32;s.events.push('shield');return;}
+ s.hp=Math.max(0,s.hp-Math.max(3,Math.round(damage*s.tuning.damage)-s.armor));s.inv=.71;s.events.push('hit');s.chain=0;s.chainLeft=0;
+}
+function surge(s,reach,damage){
+ const p=s.player;
+ for(const e of s.enemies)if(dist(p,e)<reach+e.r)hit(s,e,damage);
+ s.fx.push({x:p.x,y:p.y,kind:'nova',rank:2,reach,color:builds.surge.color,life:.48,max:.48});s.events.push('surge');
 }
 function step(s,dt,x=0,y=0,dash=false,target=null){
  if(s.phase!=='playing'||!Number.isFinite(dt)||dt<=0)return;
  s.events.length=0;
- dt=Math.min(dt,.05);s.t=clamp(s.t+dt,0,DURATION);
- if(DURATION-s.t<1e-8)s.t=DURATION;
+ dt=Math.min(dt,.05);s.t=clamp(s.t+dt,0,s.duration);
+ if(s.duration-s.t<1e-8)s.t=s.duration;
  const round=Math.floor((s.t+1e-8)/PERIOD);
- if(round!==s.round&&s.t<DURATION){
+ if(round!==s.round&&s.t<s.duration){
   s.round=round;Object.assign(s,roll(s.rng,s.slot));
   if(s.cores>0){s.cores--;s.rank=2;s.events.push('coreUsed');}
   s.cd=0;s.swapFlash=1.35;s.events.push('switch');
+  if(s.swapHeal)s.hp=Math.min(s.maxHp,s.hp+s.swapHeal);
+  if(s.build==='surge'){surge(s,[0,91,130,155][s.buildTier],22+s.buildTier*7);s.shield=s.buildTier>=2;if(s.buildTier===3)s.surgeAt=s.t+.68;}
  }
- const wave=Math.min(waves.length-1,Math.floor((s.t+1e-8)/30));
+ const stage=D.stage(s.t,s.mode),wave=stage.index;
+ if(s.surgeAt!=null&&s.surgeAt<=s.t){s.surgeAt=null;surge(s,186,52);}
  if(wave!==s.wave){s.wave=wave;s.waveFlash=2.6;s.events.push('wave');}
  s.waveFlash=Math.max(0,s.waveFlash-dt);
  s.chainLeft=Math.max(0,s.chainLeft-dt);if(s.chainLeft===0)s.chain=0;
@@ -243,29 +286,39 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
    s.fx.push({x:c.x,y:c.y,kind:'nova',rank:1,reach:72,color:c.type==='repair'?'#ffcc9c':'#9becd8',life:.42,max:.42});
   }
  }
- if(s.elites<2&&s.t+1e-8>=[60,150][s.elites]){s.elites++;spawn(s,true);s.events.push('boss');}
+ const scheduled=D.modes[s.mode].bossSchedule[s.elites];
+ if(scheduled&&s.t+1e-8>=scheduled.at){s.elites++;spawn(s,scheduled.kind);s.events.push(scheduled.kind===8?'finalBoss':'boss');}
  s.spawnCd-=dt;
  if(s.spawnCd<=0){
-  if(s.enemies.length<115){spawn(s);if(s.rng()<waves[s.wave].pack)spawn(s);}
-  s.spawnCd=waves[s.wave].pace*s.tuning.pace;
+  if(!stage.bossOnly&&s.enemies.length<115){spawn(s);if(s.rng()<stage.pack)spawn(s);}
+  s.spawnCd=stage.pace*s.tuning.pace;
  }
  for(const e of s.enemies){
   if(e.hp<=0)continue;
   const dx=p.x-e.x,dy=p.y-e.y,d=Math.hypot(dx,dy);
-  const ranged=e.kind===3||e.kind===4;
+  const spec=e.spec??(e.kind>=3?D.profile(e.kind,s.wave,s.mode):null);
+  const isCharger=e.kind===6, attacks=spec&&(spec.attackRange||isCharger);
   const inside=e.x>e.r&&e.y>e.r&&e.x<s.w-e.r&&e.y<s.h-e.r;
+  e.charge=Math.max(0,(e.charge??0)-dt);
   if(e.wind>0){
    e.wind-=dt;
    if(e.wind<=0){
-    const fan=e.kind===3?1:0;
-    for(let i=-fan;i<=fan;i++){
-     const a=e.angle+i*.24;const v=e.kind===3?222:185;const r=e.kind===3?7:5;
-     s.bolts.push({x:e.x+Math.cos(a)*(e.r+r),y:e.y+Math.sin(a)*(e.r+r),vx:Math.cos(a)*v,vy:Math.sin(a)*v,r,life:3.9,damage:e.kind===3?13:8});
+    if(isCharger){e.charge=spec.chargeDuration;e.fire=spec.fireDelay;s.events.push('enemyShot');}
+    else{
+     for(const b of D.volley(e.kind,e.attackPhase??1,e.cycle??0,e.angle)){
+      const nx=Math.cos(b.angle),ny=Math.sin(b.angle);
+      s.bolts.push({x:e.x+nx*(e.r+b.r),y:e.y+ny*(e.r+b.r),vx:nx*b.speed,vy:ny*b.speed,r:b.r,life:3.9,damage:b.damage});
+     }
+     s.events.push('enemyShot');e.cycle=(e.cycle??0)+1;e.fire=spec.fireDelay*(e.attackPhase===2?.80:1);
     }
-    s.events.push('enemyShot');e.fire=e.kind===3?2.1:2.7;
    }
-  }else if(ranged&&inside&&d<415&&(e.fire-=dt)<=0){e.wind=e.kind===3?.75:.58;e.angle=Math.atan2(dy,dx);s.events.push('danger');}
-  if(d>.01&&e.wind<=0&&(e.kind!==4||!inside||d>154)){e.x+=dx/d*e.speed*dt;e.y+=dy/d*e.speed*dt;}
+  }else if(e.charge>0){
+   e.x=clamp(e.x+Math.cos(e.angle)*spec.chargeSpeed*dt,e.r,s.w-e.r);
+   e.y=clamp(e.y+Math.sin(e.angle)*spec.chargeSpeed*dt,e.r,s.h-e.r);
+  }else if(attacks&&inside&&d<spec.attackRange&&(e.fire-=dt)<=0){
+   e.attackPhase=D.bossPhase(e.hp,e.max);e.wind=spec.windup;e.angle=Math.atan2(dy,dx);s.events.push('danger');
+  }
+  if(d>.01&&e.wind<=0&&e.charge<=0&&(!spec?.stopRange||!inside||d>spec.stopRange)){e.x+=dx/d*e.speed*dt;e.y+=dy/d*e.speed*dt;}
   e.hit=Math.max(0,e.hit-dt);
   if(d<e.r+10)harm(s,e.damage);
  }
@@ -283,6 +336,11 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
  s.cd-=dt;
  if(s.cd<=0){attack(s);s.cd=stats(s).interval;}
  for(const b of s.shots){
+  if(b.homing){
+   const angle=Math.atan2(b.vy,b.vx);let best=null,gap=175;
+   for(const en of s.enemies){if(en.hp<=0)continue;const d=dist(en,b),a=Math.atan2(en.y-b.y,en.x-b.x);if(d<gap&&Math.cos(a-angle)>.05){gap=d;best=a;}}
+   if(best!==null){const delta=Math.atan2(Math.sin(best-angle),Math.cos(best-angle));const a=angle+clamp(delta,-dt*4.2,dt*4.2);b.vx=Math.cos(a)*335;b.vy=Math.sin(a)*335;}
+  }
   b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;
   if(b.x < -45||b.x>s.w+45||b.y < -45||b.y>s.h+45)b.life=0;
   if(b.life<=0)continue;
@@ -294,7 +352,8 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
   if(b.life>0&&dist(b,p)<b.r+10){harm(s,b.damage);b.life=0;}
  }
  s.bolts=s.bolts.filter(b=>b.life>0);
- s.enemies=s.enemies.filter(e=>e.hp>0);s.shots=s.shots.filter(o=>o.life>0);
+ s.enemies=s.enemies.filter(e=>e.hp>0);
+ for(const o of s.reinforcements.splice(0))if(s.enemies.length<125)spawn(s,1,o.x,o.y);s.shots=s.shots.filter(o=>o.life>0);
  for(const g of s.gems){
   const dx=p.x-g.x,dy=p.y-g.y,d=Math.hypot(dx,dy);
   if(d<19){s.xp+=g.value;s.pickups++;s.events.push('gem');if(g.core){s.cores++;s.events.push('core');}if(s.regen&&s.pickups%10===0)s.hp=Math.min(s.maxHp,s.hp+s.regen);g.value=0;continue;}
@@ -303,9 +362,10 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
  s.gems=s.gems.filter(o=>o.value>0);
  for(const f of s.fx)f.life-=dt;s.fx=s.fx.filter(o=>o.life>0);
  if(s.hp===0){s.phase='lost';s.events.push('lost');return;}
- if(s.t>=DURATION){s.phase='won';s.events.push('won');return;}
+ if(s.mode==='expedition'&&s.finalDefeated){s.phase='won';s.events.push('won');return;}
+ if(s.t>=s.duration){s.phase=s.mode==='expedition'?'lost':'won';s.events.push(s.phase);return;}
  level(s);
 }
-const api={create,createWorld,step,choose,resize,setView,camera,sectorIndex,spawnPoint,sectors,FIELD,builds,buildTier,mods,ranks,roll,stats,upgrades,waves,difficulties,DASH_COOLDOWN,PERIOD,DURATION,TAU,clamp};
+const api={create,createWorld,step,choose,resize,setView,camera,sectorIndex,spawnPoint,sectors,FIELD,builds,buildTier,mods,ranks,roll,stats,upgrades,waves,difficulties,DASH_COOLDOWN,PERIOD,DURATION,TAU,clamp,D,isBoss};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.Switch12=api;
 })(globalThis);

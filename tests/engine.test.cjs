@@ -5,7 +5,7 @@ const dt=1/60;
 const quiet=()=>{const s=E.create(960,600,()=>.39);s.spawnCd=1000;return s;};
 test('rerolls every 720 frames and excludes previous weapon',()=>{
  const s=quiet();
- for(let phase=1;phase<=4;phase++){
+ for(let phase=1;phase<=6;phase++){
   const previous=s.slot;
   for(let i=0;i<719;i++)E.step(s,dt);
   assert.equal(s.slot,previous);
@@ -30,7 +30,7 @@ test('movement is normalized and constrained to arena',()=>{
 test('XP pickup pauses until a distinct valid upgrade is chosen',()=>{
  const s=quiet();s.gems.push({x:480,y:300,value:6});
  E.step(s,dt);assert.equal(s.phase,'upgrade');assert.equal(s.level,2);
- assert.deepEqual(s.choices,['echo','phase']);
+ assert.deepEqual(s.choices,['echo','phase','surge']);
  const t=s.t;E.step(s,dt);assert.equal(s.t,t);
  assert.equal(E.choose(s,-1),false);
  assert.equal(E.choose(s,s.choices[0]),true);assert.equal(s.phase,'playing');
@@ -51,7 +51,7 @@ test('contact damage has a cooldown and can end the run',()=>{
 });
 test('elite arrives at 1:00; survival at 3:00 wins and resets cleanly',()=>{
  const s=quiet();s.t=60-dt/2;s.round=4;
- E.step(s,dt);assert.equal(s.elites,1);assert.equal(s.enemies[0].kind,3);
+ E.step(s,dt);assert.equal(s.elites,1);assert.equal(s.enemies[0].kind,7);
  s.t=180-dt;E.step(s,dt);assert.equal(s.phase,'won');
  assert.equal(E.create().slot,0);assert.equal(E.create().hp,100);
 });
@@ -62,8 +62,8 @@ test('rank probability boundaries and eligible weapon pool',()=>{
  const roll=(a,b,prev=-1)=>{const a2=[a,b];return E.roll(()=>a2.shift(),prev);};
  assert.deepEqual(roll(0,.64999),{slot:0,rank:0});
  assert.deepEqual(roll(0,.65,0),{slot:1,rank:1});
- assert.deepEqual(roll(.999,.91999,3),{slot:2,rank:1});
- assert.deepEqual(roll(.999,.92,3),{slot:2,rank:2});
+ assert.deepEqual(roll(.999,.91999,3),{slot:5,rank:1});
+ assert.deepEqual(roll(.999,.92,3),{slot:5,rank:2});
 });
 test('epic prism increases shot count and epic nova reaches farther',()=>{
  const s=quiet();s.slot=3;s.rank=2;
@@ -84,7 +84,7 @@ test('wave progression, elapsed time goal and final elite',()=>{
  const s=quiet();s.t=30-dt;E.step(s,dt);
  assert.equal(s.wave,1);assert.ok(s.events.includes('wave'));
  s.t=150-dt;s.elites=1;E.step(s,dt);
- assert.equal(s.wave,5);assert.equal(s.elites,2);assert.equal(s.enemies[0].max,410);
+ assert.equal(s.wave,5);assert.equal(s.elites,2);assert.equal(s.enemies[0].kind,8);assert.equal(s.enemies[0].max,560);
 });
 test('dash ignores contact and cannot be repeated before recovery',()=>{
  const s=quiet();
@@ -210,3 +210,32 @@ test('phase dashes damage with their trail once per enemy, then burst at tier 3'
  for(let i=0;i<100;i++)E.step(s,dt);
  assert.equal(target.hp,170-46-32);assert.equal(s.paths.length,0);
 });
+test('Expedition spawns the final at 6:50 and requires a final kill',()=>{
+ const a=E.createWorld(960,580,()=>.42,'standard','expedition');a.spawnCd=999;a.elites=3;a.t=410-dt;
+ E.step(a,dt);assert.ok(a.events.includes('finalBoss'));assert.equal(a.enemies[0].kind,8);
+ assert.ok(a.enemies[0].max>1100);a.t=480-dt;E.step(a,dt);assert.equal(a.phase,'lost');
+ const b=E.createWorld(960,580,()=>.42,'standard','expedition');b.spawnCd=999;b.elites=3;b.t=410-dt;
+ E.step(b,dt);const final=b.enemies[0];final.x=b.player.x+40;final.y=b.player.y;final.hp=1;b.slot=2;b.cd=0;
+ E.step(b,dt);assert.equal(b.phase,'won');assert.ok(b.finalDefeated);
+});
+test('normal split death queues two fresh children outside the current AOE',()=>{
+ const s=quiet();s.slot=2;const spec=E.D.profile(5,3);
+ s.enemies.push({x:520,y:300,r:spec.r,hp:1,speed:0,damage:0,hit:0,value:1,kind:5,spec});
+ E.step(s,dt);assert.equal(s.kills,1);assert.equal(s.enemies.length,2);
+ assert.ok(s.enemies.every(x=>x.kind===1&&x.hp===x.max));
+});
+test('arc chains among targets and seeker turns toward a lateral enemy',()=>{
+ const ent=(x,y)=>({x,y,r:9,hp:100,speed:0,damage:9,hit:0,value:1,kind:0});
+ const s=quiet();s.slot=4;s.enemies.push(ent(550,300),ent(620,330),ent(690,335));
+ E.step(s,dt,0,0,false,{x:780,y:305});
+ assert.ok(s.enemies.every(x=>x.hp<100));assert.equal(s.fx.some(x=>x.kind==='arc'),true);
+ const b=quiet();b.slot=5;b.enemies.push(ent(600,370));
+ E.step(b,dt,0,0,false,{x:790,y:300});
+ assert.equal(b.shots.length,2);for(let i=0;i<9;i++)E.step(b,dt,0,0,false,{x:790,y:300});assert.ok(b.shots.every(x=>x.vy>0));
+});
+test('surge transforms weapon timing into attack and adds a one-hit shield',()=>{
+ const s=quiet();s.t=12-dt;s.build='surge';s.buildTier=2;s.enemies.push({x:550,y:300,r:10,hp:260,speed:0,damage:9,hit:0,value:1,kind:0});
+ E.step(s,dt);assert.equal(s.shield,true);assert.ok(s.events.includes('surge'));
+ s.enemies[0].x=480;E.step(s,dt);assert.equal(s.shield,false);assert.equal(s.hp,100);
+});
+

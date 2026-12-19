@@ -4,7 +4,7 @@
 const NOTE=n=>440*Math.pow(2,(n-69)/12);
 const GRID=60/122/4;
 const CHORDS=[[38,50,53,57],[34,46,50,53],[41,53,57,60],[36,48,52,55]];
-const weaponCues=['pulse','orbit','nova','prism'];
+const weaponCues=['pulse','orbit','nova','prism','arc','seeker'];
 const patterns={
  buildUp:[[57,57,.12,.14,'triangle'],[64,64,.12,.13,'triangle',.10],[72,72,.27,.14,'sine',.20]],
  start:[[55,55,.14,.17,'triangle'],[62,62,.13,.14,'triangle',.09],[69,69,.27,.13,'sine',.17]],
@@ -77,6 +77,8 @@ function createAudio(Context){
   else if(name==='prism'){for(let j=0;j<3;j++)tone(fx,t+j*.015,(555+j*114)*p,200+j*70,.094,.044,'triangle');}
   else if(name==='echoFire'){tone(fx,t,570,440,.12,.033,'sine');}
   else if(name==='phaseBurst'){tone(fx,t,160,52,.25,.13,'triangle');noise(fx,t,.13,.06,370);}
+  else if(name==='arc'){noise(fx,t,.12,.073,2250,1.4);tone(fx,t,990,410,.105,.068,'triangle');}
+  else if(name==='seeker'){tone(fx,t,212,440,.18,.09,'sine');noise(fx,t,.13,.043,720);}
   else if(name==='dash'){noise(fx,t,.16,.11,420,.8);tone(fx,t,95,285,.16,.12,'triangle');}
   else if(name==='hit'){tone(fx,t,185,53,.19,.19,'triangle');noise(fx,t,.13,.08,350);}
   else if(name==='enemyShot'){tone(fx,t,280,125,.12,.075,'triangle');}

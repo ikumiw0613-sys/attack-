@@ -28,3 +28,11 @@
 .choices.build-pick small{display:block;color:#b9b8dd;font-size:10px;letter-spacing:0;margin-top:9px}
 @media(max-width:480px){.build-badge{margin-top:6px;padding-top:5px}.build-badge b{font-size:10px}}
 
+.run-mode{margin-bottom:4px}.run-mode button{font-size:12px;letter-spacing:0;padding-inline:14px}
+.run-hint{margin:0 0 8px;color:var(--muted);font:700 10px ui-monospace,monospace}
+.wave-meter{grid-template-columns:repeat(var(--wave-count,6),1fr)}
+.choices.build-pick{grid-template-columns:repeat(3,minmax(0,1fr))}
+.boss-hud{pointer-events:none;position:absolute;z-index:1;top:44px;left:50%;width:min(76%,420px);transform:translateX(-50%);display:grid;grid-template-columns:1fr auto;gap:4px 7px;padding:6px 9px;background:#191627db;border:1px solid #ffae876d;color:#fff2e9;border-radius:4px;font-size:12px;font-weight:850}
+.boss-hud progress{grid-column:1/-1;--meter:#ff9e89}.boss-hud small{color:#ffc1a4}
+@media(max-width:480px){#difficulty button{font-size:8px;padding:5px 5px}.choices.build-pick button{padding:6px}.choices.build-pick small{font-size:8px}.run-hint{margin-bottom:4px}.run-mode button{font-size:10px}.boss-hud{top:36px}}
+
