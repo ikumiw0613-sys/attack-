@@ -46,13 +46,27 @@ const sectors=[{name:'観測アンテナ',tag:'ARRAY / NW',color:'#88dccd'},{nam
 const difficulties={cadet:{hp:.8,pace:1.16,speed:.9,damage:.76,score:.7},standard:{hp:1,pace:1,speed:1,damage:1,score:1},overdrive:{hp:1.34,pace:.86,speed:1.20,damage:1.08,score:1.5},nightmare:{hp:1.55,pace:.77,speed:1.28,damage:1.27,score:2}};
 const builds={
  echo:{name:'残響',code:'ECHO',icon:'◎',color:'#d0b5ff',
-  desc:['攻撃が0.23秒後に残り、もう一度当たる。','残響が2回発生。','2回目が広がり、より強くなる。']},
+  desc:['攻撃が0.23秒後にもう一度出る。','残響が2回発生。','2回目が広がり、より強くなる。','1回目も強く、広くなる。','3回目の残響が発生。']},
  phase:{name:'位相',code:'PHASE',icon:'↯',color:'#8cf7de',
-  desc:['ダッシュで敵に当たる軌跡を残す。','幅が広がり、軌跡が長く残る。','さらにダッシュの終点で衝撃波。']},
+  desc:['ダッシュで攻撃判定のある軌跡を残す。','軌跡が太く長く残る。','終点に衝撃波が出る。','軌跡と衝撃波の範囲が広がる。','さらに大きな終点の衝撃波。']},
  surge:{name:'過給',code:'SURGE',icon:'✺',color:'#ffc484',
-  desc:['武器が変わる瞬間に衝撃波。','衝撃波が拡大し、次の被弾を1回防ぐ。','少し遅れて、さらに大きな衝撃波。']}
+  desc:['武器が変わる瞬間に衝撃波。','衝撃波が拡大し、被弾を1回防ぐ。','少し遅れて、さらに大きな衝撃波。','2つの衝撃波がさらに広がる。','時間差で3発目の衝撃波。']}
 };
-const buildTier=level=>level>=7?3:level>=4?2:1;
+const support={
+ tractor:{name:'牽引',icon:'◆',color:'#a6dffe',desc:['経験値結晶の吸い寄せ範囲 +26。','吸い寄せ +52。','吸い寄せ +78。','吸い寄せ +104。','吸い寄せ +130。']},
+ repair:{name:'自動修復',icon:'＋',color:'#b5ecc1',desc:['武器を切り替えるたびにHPを3回復。','切り替え時HP +5。','切り替え時HP +7。','切り替え時HP +9。','切り替え時HP +11。']},
+ guard:{name:'予備盾',icon:'⬡',color:'#e1cdff',desc:['1回被弾を防ぎ、24秒で再充填。','再充填が21秒に。','再充填が18秒に。','再充填が15秒に。','再充填が12秒に。']}
+};
+const skills={...builds,...support};
+const skillSlots={short:{attack:[2,5],support:[3,6],ranks:[2,4,8,12,17]},expedition:{attack:[2,6],support:[3,8],ranks:[2,5,10,16,22]}};
+const buildTier=level=>level>=7?3:level>=4?2:1; // Legacy test-state fallback.
+const tierOf=(s,id)=>s.skillLevels[id]??(s.build===id?s.buildTier:0);
+const gateFor=(s,next)=>skillSlots[s.mode].ranks[next-1]??Infinity;
+function choiceInfo(s,id){
+ if(typeof id==='number')return upgrades[id];
+ const key=id.startsWith('train:')?id.slice(6):id,k=skills[key],next=tierOf(s,key)+1;
+ return {...k,key,next,category:builds[key]?'攻撃':'補助',text:k.desc[next-1],title:k.name+' '+['','I','II','III','IV','V'][next]};
+}
 const upgrades=[
  {name:'出力アップ',text:'全武器のダメージ +25%',apply:s=>s.power+=.25},
  {name:'ブースター',text:'移動速度 +12%',apply:s=>s.speed+=.12},
@@ -70,7 +84,7 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 function create(w=960,h=600,rng=Math.random,difficulty='standard',mode='short'){
  const tuning=difficulties[difficulty]??difficulties.standard;
  const runMode=Object.hasOwn(D.modes,mode)?mode:'short';
- return {w,h,rng,tuning,mode:runMode,duration:D.modes[runMode].duration,finalDefeated:false,phase:'playing',t:0,slot:0,rank:0,round:0,swapFlash:0,player:{x:w/2,y:h/2,aim:0,heading:0,manualAim:false},hp:100,maxHp:100,inv:0,kills:0,level:1,xp:0,need:6,power:1,speed:1,haste:1,magnet:62,cd:0,spawnCd:.3,enemies:[],reinforcements:[],gems:[],shots:[],bolts:[],fx:[],choices:[],events:[],wave:0,elites:0,cores:0,score:0,chain:0,maxChain:0,chainLeft:0,regen:0,lens:1,armor:0,swapHeal:0,shield:false,surgeAt:null,pickups:0,dashCd:0,dashMax:DASH_COOLDOWN,dashLeft:0,dashX:0,dashY:0,build:null,buildTier:0,echoes:[],paths:[],activePath:null,waveFlash:2,choicesTaken:[]};
+ return {w,h,rng,tuning,mode:runMode,duration:D.modes[runMode].duration,finalDefeated:false,phase:'playing',t:0,slot:0,rank:0,round:0,swapFlash:0,player:{x:w/2,y:h/2,aim:0,heading:0,manualAim:false},hp:100,maxHp:100,inv:0,kills:0,level:1,xp:0,need:6,power:1,speed:1,haste:1,magnet:62,cd:0,spawnCd:.3,enemies:[],reinforcements:[],gems:[],shots:[],bolts:[],fx:[],choices:[],events:[],wave:0,elites:0,cores:0,score:0,chain:0,maxChain:0,chainLeft:0,regen:0,lens:1,armor:0,swapHeal:0,shield:false,guardCd:0,surges:[],skillLevels:{},attackSkills:[],supportSkills:[],skillOffer:'stat',pickups:0,dashCd:0,dashMax:DASH_COOLDOWN,dashLeft:0,dashX:0,dashY:0,build:null,buildTier:0,echoes:[],paths:[],activePath:null,waveFlash:2,choicesTaken:[]};
 }
 function setView(s,w,h){
  s.view={w:Math.min(s.w,w),h:Math.min(s.h,h)};
@@ -179,9 +193,11 @@ function attack(s){
  if(!(p.manualAim||nearest||s.slot===1||s.slot===2))return;
  const shot={x:p.x,y:p.y,slot:s.slot,rank:s.rank,aim};
  release(s,shot);s.events.push('shot');
- if(s.build==='echo'){
-  s.echoes.push({...shot,at:s.t+.23,factor:s.buildTier===1?.38:.34,spread:1});
-  if(s.buildTier>=2)s.echoes.push({...shot,at:s.t+.48,factor:s.buildTier===3?.47:.28,spread:s.buildTier===3?1.28:1});
+ if(tierOf(s,'echo')>0){
+  const tier=tierOf(s,'echo');
+  s.echoes.push({...shot,at:s.t+.23,factor:tier>=4?.49:tier===1?.38:.34,spread:tier>=4?1.18:1});
+  if(tier>=2)s.echoes.push({...shot,at:s.t+.48,factor:tier>=3?.47:.28,spread:tier>=3?1.28:1});
+  if(tier>=5)s.echoes.push({...shot,at:s.t+.73,factor:.37,spread:1.35});
  }
 }
 function segmentGap(e,a,b){
@@ -204,18 +220,40 @@ function slotRadius(i){return i===3?3.5:4.5;}
 function level(s){
  if(s.xp<s.need)return;
  s.xp-=s.need;s.level++;s.need=6+Math.floor((s.level-1)*2.5);
- if(!s.build)s.choices=Object.keys(builds);
- else{const pool=upgrades.map((_,i)=>i);s.choices=Array.from({length:3},()=>pool.splice(Math.floor(s.rng()*pool.length),1)[0]);}
+ const schedule=skillSlots[s.mode],pick=(list)=>list.splice(Math.floor(s.rng()*list.length),1)[0];
+ const attackPool=Object.keys(builds).filter(k=>!tierOf(s,k)),supportPool=Object.keys(support).filter(k=>!tierOf(s,k));
+ if(schedule.attack.includes(s.level)&&s.attackSkills.length<2){s.choices=attackPool;s.skillOffer='attack';}
+ else if(schedule.support.includes(s.level)&&s.supportSkills.length<2){s.choices=supportPool;s.skillOffer='support';}
+ else{
+  s.skillOffer='train';
+  const candidates=list=>list.filter(k=>tierOf(s,k)<5&&s.level>=gateFor(s,tierOf(s,k)+1)).map(k=>'train:'+k);
+  const attack=candidates(s.attackSkills),assist=candidates(s.supportSkills);
+  const chosen=[];if(attack.length)chosen.push(pick(attack));if(assist.length)chosen.push(pick(assist));
+  const other=attack.concat(assist);
+  if(chosen.length<2&&other.length)chosen.push(pick(other));
+  const pool=upgrades.map((_,i)=>i);
+  while(chosen.length<3)chosen.push(pick(pool));s.choices=chosen;
+ }
  s.phase='upgrade';s.events.push('level');
 }
 function choose(s,id){
  if(s.phase!=='upgrade'||!s.choices.includes(id))return false;
- if(typeof id==='string'){s.build=id;}else upgrades[id].apply(s);
- s.buildTier=buildTier(s.level);s.choicesTaken.push(id);s.choices=[];s.phase='playing';level(s);return true;
+ if(typeof id==='number')upgrades[id].apply(s);
+ else{
+  const skill=choiceInfo(s,id);const key=skill.key;s.skillLevels[key]=skill.next;
+  if(!id.startsWith('train:')){
+   if(builds[key]){s.attackSkills.push(key);if(!s.build)s.build=key;}
+   else s.supportSkills.push(key);
+  }
+  if(s.build)s.buildTier=tierOf(s,s.build);
+ }
+ s.choicesTaken.push(id);s.choices=[];s.phase='playing';level(s);return true;
 }
 function harm(s,damage){
  if(s.inv>0||s.dashLeft>0)return;
  if(s.shield){s.shield=false;s.inv=.32;s.events.push('shield');return;}
+ const guard=tierOf(s,'guard');
+ if(guard&&s.guardCd<=0){s.guardCd=27-guard*3;s.inv=.32;s.events.push('shield');return;}
  s.hp=Math.max(0,s.hp-Math.max(3,Math.round(damage*s.tuning.damage)-s.armor));s.inv=.71;s.events.push('hit');s.chain=0;s.chainLeft=0;
 }
 function surge(s,reach,damage){
@@ -233,11 +271,13 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
   s.round=round;Object.assign(s,roll(s.rng,s.slot));
   if(s.cores>0){s.cores--;s.rank=2;s.events.push('coreUsed');}
   s.cd=0;s.swapFlash=1.35;s.events.push('switch');
-  if(s.swapHeal)s.hp=Math.min(s.maxHp,s.hp+s.swapHeal);
-  if(s.build==='surge'){surge(s,[0,91,130,155][s.buildTier],22+s.buildTier*7);s.shield=s.buildTier>=2;if(s.buildTier===3)s.surgeAt=s.t+.68;}
+  const repair=tierOf(s,'repair'),surgeTier=tierOf(s,'surge');
+  if(s.swapHeal||repair)s.hp=Math.min(s.maxHp,s.hp+s.swapHeal+(repair?1+repair*2:0));
+  if(surgeTier){surge(s,[0,91,130,155,175,183][surgeTier],22+surgeTier*7);s.shield=surgeTier>=2;if(surgeTier>=3)s.surges.push({at:s.t+.68,r:surgeTier>=4?215:186,d:surgeTier>=4?62:52});if(surgeTier===5)s.surges.push({at:s.t+1.23,r:222,d:54});}
  }
  const stage=D.stage(s.t,s.mode),wave=stage.index;
- if(s.surgeAt!=null&&s.surgeAt<=s.t){s.surgeAt=null;surge(s,186,52);}
+ if(s.surges.length){s.surges=s.surges.filter(o=>{if(o.at>s.t)return true;surge(s,o.r,o.d);return false;});}
+ s.guardCd=Math.max(0,s.guardCd-dt);
  if(wave!==s.wave){s.wave=wave;s.waveFlash=2.6;s.events.push('wave');}
  s.waveFlash=Math.max(0,s.waveFlash-dt);
  s.chainLeft=Math.max(0,s.chainLeft-dt);if(s.chainLeft===0)s.chain=0;
@@ -247,17 +287,18 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
  s.dashCd=Math.max(0,s.dashCd-dt);s.dashLeft=Math.max(0,s.dashLeft-dt);
  if(s.activePath&&s.dashLeft===0){
   const track=s.activePath;s.activePath=null;
-  if(track.tier===3){
-   for(const e of s.enemies)if(dist(p,e)<82+e.r)hit(s,e,32);
-   s.fx.push({x:p.x,y:p.y,kind:'nova',rank:2,reach:82,color:builds.phase.color,life:.43,max:.43});
+  if(track.tier>=3){
+   const reach=[0,0,0,82,101,124][track.tier],damage=[0,0,0,32,42,53][track.tier];
+   for(const e of s.enemies)if(dist(p,e)<reach+e.r)hit(s,e,damage);
+   s.fx.push({x:p.x,y:p.y,kind:'nova',rank:2,reach,color:builds.phase.color,life:.43,max:.43});
    s.events.push('phaseBurst');
   }
  }
  if(dash&&s.dashCd<=1e-8){
   s.dashCd=s.dashMax;s.dashLeft=.18;s.dashX=Math.cos(p.heading);s.dashY=Math.sin(p.heading);s.events.push('dash');
-  if(s.build==='phase'){
-   const tier=s.buildTier,duration=tier===1?.85:1.45;
-   s.activePath={points:[{x:p.x,y:p.y}],tier,radius:[0,15,24,30][tier],damage:[0,29,36,46][tier],duration,until:s.t+duration,hit:new Set()};
+  if(tierOf(s,'phase')>0){
+   const tier=tierOf(s,'phase'),duration=[0,.85,1.45,1.45,1.65,1.95][tier];
+   s.activePath={points:[{x:p.x,y:p.y}],tier,radius:[0,15,24,30,37,44][tier],damage:[0,29,36,46,54,60][tier],duration,until:s.t+duration,hit:new Set()};
    s.paths.push(s.activePath);
   }
  }
@@ -354,10 +395,11 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
  s.bolts=s.bolts.filter(b=>b.life>0);
  s.enemies=s.enemies.filter(e=>e.hp>0);
  for(const o of s.reinforcements.splice(0))if(s.enemies.length<125)spawn(s,1,o.x,o.y);s.shots=s.shots.filter(o=>o.life>0);
+ const magnet=s.magnet+26*tierOf(s,'tractor');
  for(const g of s.gems){
   const dx=p.x-g.x,dy=p.y-g.y,d=Math.hypot(dx,dy);
   if(d<19){s.xp+=g.value;s.pickups++;s.events.push('gem');if(g.core){s.cores++;s.events.push('core');}if(s.regen&&s.pickups%10===0)s.hp=Math.min(s.maxHp,s.hp+s.regen);g.value=0;continue;}
-  if(d<s.magnet){const n=Math.min(d,(180+(s.magnet-d)*2.2)*dt);g.x+=dx/d*n;g.y+=dy/d*n;}
+  if(d<magnet){const n=Math.min(d,(180+(magnet-d)*2.2)*dt);g.x+=dx/d*n;g.y+=dy/d*n;}
  }
  s.gems=s.gems.filter(o=>o.value>0);
  for(const f of s.fx)f.life-=dt;s.fx=s.fx.filter(o=>o.life>0);
@@ -366,6 +408,6 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
  if(s.t>=s.duration){s.phase=s.mode==='expedition'?'lost':'won';s.events.push(s.phase);return;}
  level(s);
 }
-const api={create,createWorld,step,choose,resize,setView,camera,sectorIndex,spawnPoint,sectors,FIELD,builds,buildTier,mods,ranks,roll,stats,upgrades,waves,difficulties,DASH_COOLDOWN,PERIOD,DURATION,TAU,clamp,D,isBoss};
+const api={create,createWorld,step,choose,resize,setView,camera,sectorIndex,spawnPoint,sectors,FIELD,builds,support,skills,skillSlots,tierOf,gateFor,choiceInfo,buildTier,mods,ranks,roll,stats,upgrades,waves,difficulties,DASH_COOLDOWN,PERIOD,DURATION,TAU,clamp,D,isBoss};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.Switch12=api;
 })(globalThis);

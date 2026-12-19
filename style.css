@@ -36,3 +36,15 @@
 .boss-hud progress{grid-column:1/-1;--meter:#ff9e89}.boss-hud small{color:#ffc1a4}
 @media(max-width:480px){#difficulty button{font-size:8px;padding:5px 5px}.choices.build-pick button{padding:6px}.choices.build-pick small{font-size:8px}.run-hint{margin-bottom:4px}.run-mode button{font-size:10px}.boss-hud{top:36px}}
 
+.skill-rack{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}
+.skill-rack>div{border-radius:4px;background:#1a2135;min-width:0;padding:5px}
+.skill-rack small{font-size:9px;letter-spacing:.035em}
+.skill-attack small{color:#ffc685}.skill-support small{color:#a4eeea}
+.skill-rack ul{padding:0;margin:4px 0 0;list-style:none}
+.skill-rack li{display:flex;flex-direction:column;gap:2px;min-height:23px;font-size:9px;color:var(--paper);line-height:1.25}
+.skill-rack li+li{margin-top:4px}
+.skill-rack li.locked{color:var(--muted);font-size:8px;justify-content:center}
+.skill-dots{display:flex;gap:2px}
+.skill-dots i{width:6px;height:3px;border-radius:1px;background:#454b66}
+.skill-dots i.on{background:var(--skill)}
+

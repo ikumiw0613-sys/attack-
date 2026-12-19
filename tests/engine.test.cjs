@@ -175,17 +175,38 @@ test('repair can be saved and XP pickup can only be used once per run',()=>{
  E.choose(s,s.choices[0]);E.step(s,dt);assert.equal(s.level,2);
 });
 
-test('build is chosen at level 2, evolves at 4 and 7, and survives weapon changes',()=>{
- const s=quiet();s.xp=s.need;E.step(s,dt);assert.equal(E.choose(s,'phase'),true);
- assert.equal(s.buildTier,1);
- for(let target=3;target<=7;target++){
-  s.xp=s.need;E.step(s,dt);
-  assert.equal(s.level,target);assert.equal(new Set(s.choices).size,3);
-  assert.ok(s.choices.every(i=>typeof i==='number'));E.choose(s,s.choices[0]);
-  assert.equal(s.buildTier,target>=7?3:target>=4?2:1);
+test('two attack and two support slots unlock and coexist through a weapon swap',()=>{
+ const s=quiet();const picks={2:'phase',3:'tractor',4:'train:phase',5:'echo',6:'guard'};
+ for(let n=2;n<=6;n++){s.xp=s.need;E.step(s,dt);assert.equal(s.level,n);assert.equal(E.choose(s,picks[n]),true);}
+ assert.deepEqual(s.attackSkills,['phase','echo']);
+ assert.deepEqual(s.supportSkills,['tractor','guard']);
+ assert.equal(E.tierOf(s,'phase'),2);assert.equal(E.tierOf(s,'echo'),1);
+ s.t=12-dt;E.step(s,dt,1,0,true,{x:800,y:310});
+ assert.notEqual(s.slot,0);assert.ok(s.echoes.length>0);assert.equal(s.paths.length,1);
+});
+test('expedition cap stays locked until level 22, and offers only distinct choices',()=>{
+ const s=E.create(960,600,()=>.17,'standard','expedition');s.spawnCd=999;
+ const equips={2:'echo',3:'repair',6:'surge',8:'guard'};
+ for(let n=2;n<=22;n++){
+  s.xp=s.need;E.step(s,dt);assert.equal(s.level,n);
+  assert.equal(s.choices.length,new Set(s.choices).size);
+  assert.equal(E.choose(s,equips[n]??(s.choices.includes('train:echo')?'train:echo':s.choices.find(x=>typeof x==='number'))),true);
+  if(n<22)assert.ok(E.tierOf(s,'echo')<5);
  }
- s.t=12-dt;E.step(s,dt);assert.notEqual(s.slot,0);
- assert.deepEqual([s.build,s.buildTier],['phase',3]);
+ assert.equal(E.tierOf(s,'echo'),5);assert.equal(E.gateFor(s,6),Infinity);
+});
+test('support collection and repair are active next to an attack skill',()=>{
+ const s=quiet();s.skillLevels={echo:1,tractor:2,repair:1};s.hp=50;
+ s.gems.push({x:590,y:300,value:2});s.t=12-dt;
+ E.step(s,dt,0,0,false,{x:900,y:300});
+ assert.equal(s.hp,53);assert.ok(s.gems[0].x<590);assert.equal(s.echoes.length,1);
+});
+test('reserve shield recharges separately from Surge and prevents damage once',()=>{
+ const s=quiet();s.cd=100;s.skillLevels={surge:2,guard:5};s.shield=true;
+ const contact={x:480,y:300,r:10,hp:400,speed:0,damage:15,hit:0,kind:0};s.enemies.push(contact);
+ E.step(s,dt);assert.equal(s.shield,false);assert.equal(s.guardCd,0);
+ s.inv=0;E.step(s,dt);assert.ok(s.guardCd>11.9);assert.equal(s.hp,100);
+ s.inv=0;E.step(s,dt);assert.equal(s.hp,85);
 });
 test('echo stores its original weapon and tier 3 releases two distinct repeats',()=>{
  const s=quiet();s.build='echo';s.buildTier=3;s.slot=0;

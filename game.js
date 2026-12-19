@@ -2,7 +2,7 @@
 'use strict';
 const E=window.Switch12,$=id=>document.getElementById(id);
 const cv=$('field'),g=cv.getContext('2d'), keys=new Set();
-const nodes=Object.fromEntries(['time','hp','health','xp','level','kills','weapon','rank','stats','cycle','count','panel','eyebrow','title','desc','choices','action','tips','pause','record','switchNotice','sound','music','dash','dashBar','dashState','score','waveBanner','waveCode','waveTitle','waveMeter','waveNum','waveName','summary','heroSeal','weaponGlyph','core','minimap','sector','supplies','mapNotice','difficulty','buildBadge','buildName','buildNext','buildTrack','runMode','runHint','bossHud','bossName','bossLife','bossPhase'].map(id=>[id,$(id)]));
+const nodes=Object.fromEntries(['time','hp','health','xp','level','kills','weapon','rank','stats','cycle','count','panel','eyebrow','title','desc','choices','action','tips','pause','record','switchNotice','sound','music','dash','dashBar','dashState','score','waveBanner','waveCode','waveTitle','waveMeter','waveNum','waveName','summary','heroSeal','weaponGlyph','core','minimap','sector','supplies','mapNotice','difficulty','skillAttack','skillSupport','runMode','runHint','bossHud','bossName','bossLife','bossPhase'].map(id=>[id,$(id)]));
 let s=E.createWorld(960,600),mode='menu',stick=null,mouseAim=null,last=0,w=960,h=600,scale=1,acc=0,notice='',best=[0,0,0],hudMemo='',dashQueued=false,visualMemo='',lastHit=-9,chosenMode='standard',chosenRun='short',floorCache=null,mapNotice='',mapUntil=0;
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 function bestKey(run){return run==='short'?'switch12.best':'switch12.best.expedition';}
@@ -75,22 +75,28 @@ function state(next){
  }[next];
  nodes.eyebrow.textContent=data[0];
  if(next==='menu')nodes.title.innerHTML='SWITCH<span>//12</span>';else nodes.title.textContent=data[1];
- nodes.desc.textContent=data[2];
- const choosingBuild=next==='upgrade'&&!s.build;
- nodes.choices.classList.toggle('build-pick',choosingBuild);
- if(choosingBuild){nodes.eyebrow.textContent='機体ビルド / LEVEL 02';nodes.title.textContent='戦い方を選ぶ';nodes.desc.textContent='ここで選んだ効果は、武器が変わっても最後まで残ります。';nodes.tips.textContent='Lv.4とLv.7で進化 / 1・2キーでも選択';}nodes.action.textContent=data[3]+' ↗';nodes.tips.textContent=data[4];
+ nodes.desc.textContent=data[2];nodes.action.textContent=data[3]+' ↗';nodes.tips.textContent=data[4];
+ const slotPick=next==='upgrade'&&['attack','support'].includes(s.skillOffer);
+ nodes.choices.classList.toggle('build-pick',next==='upgrade');
+ if(next==='upgrade'){
+  nodes.eyebrow.textContent=(slotPick?(s.skillOffer==='attack'?'攻撃スロット':'補助スロット'):'スキル強化')+' / LEVEL '+pad(s.level,2);
+  nodes.title.textContent=slotPick?(s.skillOffer==='attack'?'攻撃スキルを選ぶ':'補助スキルを選ぶ'):'どこを強くする？';
+  nodes.desc.textContent=slotPick?'この枠の効果は、武器が切り替わっても働きます。':'スキルのランクか、機体の基礎性能を伸ばせます。';
+ }
  if(next==='won'||next==='lost'){
   nodes.summary.replaceChildren(...[['生存',clock(s.t)],['スコア',pad(s.score,6)],['最大チェイン',s.maxChain+'×']].map(([label,value])=>{const d=document.createElement('div'),l=document.createElement('span');l.textContent=label;d.append(l,String(value));return d;}));
  }
  if(next==='upgrade'){
   nodes.choices.replaceChildren(...s.choices.map((id,i)=>{
-   const info=choosingBuild?E.builds[id]:E.upgrades[id],b=document.createElement('button'),hint=document.createElement('span');
-   b.type='button';b.textContent=(i+1)+' / '+(choosingBuild?info.icon+' ':'')+info.name;
-   hint.textContent=choosingBuild?info.desc[0]:info.text;b.append(hint);
-   if(choosingBuild){
+   const info=E.choiceInfo(s,id),b=document.createElement('button'),hint=document.createElement('span');
+   b.type='button';b.textContent=(i+1)+' / '+(info.icon?info.icon+' ':'')+(info.title??info.name);
+   hint.textContent=info.text;b.append(hint);
+   if(info.category){
     b.style.setProperty('--pick',info.color);
-    const detail=document.createElement('small');detail.textContent='Lv.4 '+info.desc[1]+' Lv.7 '+info.desc[2];b.append(detail);
-   }
+    const detail=document.createElement('small');
+    detail.textContent=info.category+'スキル'+(info.next<5?' / 次のランクはLv.'+E.gateFor(s,info.next+1)+'以降':' / 最終ランク');
+    b.append(detail);
+   }else b.style.setProperty('--pick','#b2bad2');
    b.onclick=()=>select(i);return b;
   }));
   nodes.choices.firstElementChild?.focus({preventScroll:true});
@@ -98,13 +104,12 @@ function state(next){
 }
 function start(){s=E.createWorld(w,h,Math.random,chosenMode,chosenRun);best=runBest(chosenRun);floorCache=null;mapNotice='';mapUntil=0;Object.assign(s,E.roll(s.rng));notice='';hudMemo='';visualMemo='';lastHit=-9;soundSystem.setPlaying(true,true);state('playing');if(soundSettings.fx||soundSettings.music)soundSystem.unlock().then(ok=>{if(ok&&mode==='playing')soundSystem.cue('start');});}
 function select(i){
- const before=s.buildTier;
- if(mode==='upgrade'&&E.choose(s,s.choices[i])){
-  if(s.buildTier>before){
-   const build=E.builds[s.build];
-   mapNotice=build.icon+' '+build.name+' '+['','I','II','III'][s.buildTier]+' / '+build.desc[s.buildTier-1];
-   mapUntil=s.t+3.35;soundSystem.cue('buildUp');
-  }else soundSystem.cue('ui');
+ if(mode!=='upgrade')return;
+ const id=s.choices[i];if(id===undefined)return;
+ const picked=E.choiceInfo(s,id);
+ if(E.choose(s,id)){
+  if(picked.category){mapNotice=picked.category+' / '+picked.title;mapUntil=s.t+2.55;soundSystem.cue('buildUp');}
+  else soundSystem.cue('ui');
   state(s.phase);
  }
 }
@@ -238,7 +243,11 @@ function pilot(p,mod){
  g.save();g.translate(p.x,p.y);g.rotate(p.heading);
  window.ColdSprites.pilot(g,p,mod,s.build?E.builds[s.build]:null,s.buildTier,s.t,motion.matches,s.dashLeft>0);
  g.restore();attachment(p,mod.color);
- if(s.shield){g.lineWidth=1.8;g.setLineDash([4,4]);circle(p.x,p.y,24,'#ffd8a3',true);g.setLineDash([]);}
+ if(s.shield||E.tierOf(s,'guard')&&s.guardCd<=0){g.lineWidth=1.8;g.setLineDash([4,4]);circle(p.x,p.y,24,s.shield?'#ffd8a3':'#e1cdff',true);g.setLineDash([]);}
+ if(s.attackSkills.length+s.supportSkills.length){
+  const active=[...s.attackSkills,...s.supportSkills];g.save();g.translate(p.x,p.y);g.rotate(p.heading);
+  active.forEach((id,i)=>{const x=-13-i%2*6,y=(i<2?-12:12);g.lineWidth=1.1;poly(x,y,2.4+E.tierOf(s,id)*.32,i<2?3:4,0,E.skills[id].color,i>=2);});g.restore();
+ }
 }
 function reticle(x,y,color,radial){
  const r=radial?9:10;
@@ -374,17 +383,25 @@ function ui(){
  nodes.dashBar.max=s.dashMax;nodes.dashBar.value=s.dashMax-s.dashCd;
  nodes.score.textContent='SCORE '+pad(s.score,6);
  const zone=s.sector<0?E.sectorIndex(s):s.sector,remainingCaches=s.caches?.filter(c=>!c.used).length??0;
- const meta=[s.slot,s.rank,s.wave,s.cores,zone,remainingCaches,s.build,s.buildTier,s.mode].join('/');
+ const meta=[s.slot,s.rank,s.wave,s.cores,zone,remainingCaches,s.mode,s.level,JSON.stringify(s.skillLevels)].join('/');
  if(meta!==visualMemo){
   const wv=E.D.stage(s.t,s.mode),stages=E.D.modes[s.mode].stageCount;visualMemo=meta;
   if(nodes.waveMeter.childElementCount!==stages)nodes.waveMeter.replaceChildren(...Array.from({length:stages},()=>document.createElement('i')));
   nodes.waveMeter.style.setProperty('--wave-count',String(stages));
-  const build=s.build?E.builds[s.build]:null;
-  nodes.buildName.textContent=build?build.icon+' '+build.name+' '+['','I','II','III'][s.buildTier]:'未選択';
-  nodes.buildBadge.style.setProperty('--build',build?.color??'#a3adc7');
-  nodes.buildNext.textContent=build?(s.buildTier===3?'最終段階':('次の進化 Lv.'+(s.buildTier===1?4:7))):'Lv.2で機体ビルドを選ぶ';
-  nodes.buildTrack.setAttribute('aria-label','機体ビルドの進化段階 '+s.buildTier+'/3');
-  Array.from(nodes.buildTrack.children).forEach((el,i)=>el.classList.toggle('on',i<s.buildTier));
+  const slots=E.skillSlots[s.mode];
+  const skillRows=(root,keys,levels)=>{
+   root.replaceChildren(...levels.map((l,slot)=>{
+    const item=document.createElement('li'),key=keys[slot],skill=E.skills[key];
+    if(!skill){item.className='locked';item.textContent='Lv.'+l+'で開放';return item;}
+    const tier=E.tierOf(s,key),t=document.createElement('span'),dots=document.createElement('span');
+    t.textContent=skill.icon+' '+skill.name;
+    item.style.setProperty('--skill',skill.color);item.title=skill.desc[tier-1];
+    dots.className='skill-dots';dots.setAttribute('aria-label','ランク '+tier+'/5');
+    dots.replaceChildren(...Array.from({length:5},(_,i)=>{const n=document.createElement('i');if(i<tier)n.className='on';return n;}));
+    item.append(t,dots);return item;
+   }));
+  };
+  skillRows(nodes.skillAttack,s.attackSkills,slots.attack);skillRows(nodes.skillSupport,s.supportSkills,slots.support);
   nodes.sector.textContent=E.sectors[zone].name;nodes.supplies.textContent='補給 '+remainingCaches+'/'+(s.caches?.length??0);
   nodes.core.classList.toggle('charged',s.cores>0);nodes.core.textContent=s.cores?'コア '+s.cores+' / 次はEPIC確定':'大型機のコアで次がEPIC確定';
   nodes.waveNum.textContent=pad(s.wave+1,2)+' / '+pad(stages,2);nodes.waveName.textContent=wv.name;nodes.waveCode.textContent='WAVE '+pad(s.wave+1,2)+' / '+wv.tag;nodes.waveTitle.textContent=wv.name;
