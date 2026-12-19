@@ -1,0 +1,82 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const E=require('../engine.js');
+const dt=1/60;
+const quiet=()=>{const s=E.create(960,600,()=>.39);s.spawnCd=1000;return s;};
+test('rerolls every 720 frames and excludes previous weapon',()=>{
+ const s=quiet();
+ for(let phase=1;phase<=4;phase++){
+  const previous=s.slot;
+  for(let i=0;i<719;i++)E.step(s,dt);
+  assert.equal(s.slot,previous);
+  E.step(s,dt);assert.notEqual(s.slot,previous);assert.ok(s.events.includes('switch'));
+ }
+});
+test('each module uses its own damage or projectile pattern',()=>{
+ const expected=[1,0,0,5];for(let i=0;i<4;i++){
+  const s=quiet(),e={x:530,y:300,r:10,hp:100,damage:7,speed:0,hit:0,value:1};
+  s.slot=i;s.enemies.push(e);E.step(s,dt);
+  assert.equal(s.shots.length,expected[i]);
+  assert.equal(e.hp,[100,76,61,100][i]);
+ }
+});
+test('movement is normalized and constrained to arena',()=>{
+ const a=quiet(),b=quiet();E.step(a,dt,1,0);E.step(b,dt,1,1);
+ const d=s=>Math.hypot(s.player.x-480,s.player.y-300);
+ assert.ok(Math.abs(d(a)-d(b))<.001);
+ for(let i=0;i<300;i++)E.step(b,dt,-1,-1);
+ assert.deepEqual([b.player.x,b.player.y],[14,14]);
+});
+test('XP pickup pauses until a distinct valid upgrade is chosen',()=>{
+ const s=quiet();s.gems.push({x:480,y:300,value:6});
+ E.step(s,dt);assert.equal(s.phase,'upgrade');assert.equal(s.level,2);
+ assert.equal(new Set(s.choices).size,3);
+ const t=s.t;E.step(s,dt);assert.equal(s.t,t);
+ assert.equal(E.choose(s,-1),false);
+ assert.equal(E.choose(s,s.choices[0]),true);assert.equal(s.phase,'playing');
+});
+test('defeated enemy drops experience only once',()=>{
+ const s=quiet();
+ s.enemies.push({x:545,y:300,r:10,hp:1,speed:0,damage:9,hit:0,value:3});
+ s.slot=2;E.step(s,dt);
+ assert.equal(s.kills,1);assert.equal(s.enemies.length,0);assert.equal(s.gems[0].value,3);
+ E.step(s,dt);assert.equal(s.kills,1);
+});
+test('contact damage has a cooldown and can end the run',()=>{
+ const s=quiet();s.cd=100;s.hp=20;
+ s.enemies.push({x:480,y:300,r:10,hp:100,speed:0,damage:10,hit:0});
+ E.step(s,dt);E.step(s,dt);assert.equal(s.hp,10);
+ for(let i=0;i<60;i++)E.step(s,dt);
+ assert.equal(s.hp,0);assert.equal(s.phase,'lost');
+});
+test('elite arrives at 2:18; survival at 3:00 wins and resets cleanly',()=>{
+ const s=quiet();s.t=138-dt/2;s.round=11;
+ E.step(s,dt);assert.equal(s.bossSpawned,true);assert.equal(s.enemies[0].kind,3);
+ s.t=180-dt;E.step(s,dt);assert.equal(s.phase,'won');
+ assert.equal(E.create().slot,0);assert.equal(E.create().hp,100);
+});
+test('resizing preserves relative locations',()=>{
+ const s=quiet();E.resize(s,480,720);assert.deepEqual([s.player.x,s.player.y],[240,360]);
+});
+test('rank probability boundaries and eligible weapon pool',()=>{
+ const roll=(a,b,prev=-1)=>{const a2=[a,b];return E.roll(()=>a2.shift(),prev);};
+ assert.deepEqual(roll(0,.64999),{slot:0,rank:0});
+ assert.deepEqual(roll(0,.65,0),{slot:1,rank:1});
+ assert.deepEqual(roll(.999,.91999,3),{slot:2,rank:1});
+ assert.deepEqual(roll(.999,.92,3),{slot:2,rank:2});
+});
+test('epic prism increases shot count and epic nova reaches farther',()=>{
+ const s=quiet();s.slot=3;s.rank=2;
+ s.enemies.push({x:680,y:300,r:10,hp:100,speed:0,damage:5,hit:0});
+ E.step(s,dt);assert.equal(s.shots.length,9);
+ s.slot=2;s.cd=0;E.step(s,dt);assert.equal(s.enemies[0].hp,100-39*1.65);
+});
+test('rank upgrades base damage, fire interval and relevant count or range',()=>{
+ const s=quiet();
+ for(let i=0;i<4;i++){
+  s.slot=i;s.rank=0;const normal=E.stats(s);s.rank=2;const epic=E.stats(s);
+  assert.ok(epic.damage>normal.damage);
+  assert.ok(epic.interval<normal.interval);
+  assert.ok(epic.count>normal.count||epic.range>normal.range);
+ }
+});
