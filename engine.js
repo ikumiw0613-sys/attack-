@@ -38,6 +38,8 @@ const waves=[
  {name:'最終防衛線',tag:'LAST STAND',pace:.47,pack:.65},
 ];
 const DASH_COOLDOWN=3.2;
+const FIELD={width:2350,height:1560};
+const sectors=[{name:'観測アンテナ',tag:'ARRAY / NW',color:'#88dccd'},{name:'冷却区画',tag:'COOLANT / NE',color:'#88b9f1'},{name:'貨物ヤード',tag:'CARGO / SW',color:'#edb383'},{name:'送信施設',tag:'RELAY / SE',color:'#bdabfa'}];
 const difficulties={standard:{hp:1,pace:1,speed:1,score:1},overdrive:{hp:1.34,pace:.86,speed:1.20,score:1.5}};
 const upgrades=[
  {name:'出力アップ',text:'全武器のダメージ +25%',apply:s=>s.power+=.25},
@@ -54,13 +56,46 @@ function create(w=960,h=600,rng=Math.random,difficulty='standard'){
  const tuning=difficulties[difficulty]??difficulties.standard;
  return {w,h,rng,tuning,phase:'playing',t:0,slot:0,rank:0,round:0,swapFlash:0,player:{x:w/2,y:h/2,aim:0,heading:0,manualAim:false},hp:100,maxHp:100,inv:0,kills:0,level:1,xp:0,need:6,power:1,speed:1,haste:1,magnet:62,cd:0,spawnCd:.3,enemies:[],gems:[],shots:[],bolts:[],fx:[],choices:[],events:[],wave:0,elites:0,cores:0,score:0,chain:0,maxChain:0,chainLeft:0,regen:0,pickups:0,dashCd:0,dashMax:DASH_COOLDOWN,dashLeft:0,dashX:0,dashY:0,waveFlash:2,choicesTaken:[]};
 }
+function setView(s,w,h){
+ s.view={w:Math.min(s.w,w),h:Math.min(s.h,h)};
+}
+function camera(s,w=s.view?.w??s.w,h=s.view?.h??s.h){
+ return {x:clamp(s.player.x-w/2,0,Math.max(0,s.w-w)),y:clamp(s.player.y-h/2,0,Math.max(0,s.h-h)),w,h};
+}
+function sectorIndex(s){
+ return Number(s.player.x>=s.w/2)+2*Number(s.player.y>=s.h/2);
+}
+function createWorld(viewW,viewH,rng=Math.random,difficulty='standard'){
+ const s=create(FIELD.width,FIELD.height,rng,difficulty);
+ setView(s,viewW,viewH);
+ s.sector=-1;
+ s.caches=[
+  {x:FIELD.width*.24,y:FIELD.height*.23,type:'repair',used:false},
+  {x:FIELD.width*.75,y:FIELD.height*.25,type:'xp',used:false},
+  {x:FIELD.width*.23,y:FIELD.height*.74,type:'xp',used:false},
+  {x:FIELD.width*.77,y:FIELD.height*.72,type:'repair',used:false}
+ ];
+ return s;
+}
+function spawnPoint(s){
+ if(s.view){
+  const v=camera(s),pad=30,u=s.rng(),sides=[];
+  if(v.x>=pad) sides.push([v.x-pad,v.y+u*v.h]);
+  if(v.x+v.w+pad<=s.w) sides.push([v.x+v.w+pad,v.y+u*v.h]);
+  if(v.y>=pad) sides.push([v.x+u*v.w,v.y-pad]);
+  if(v.y+v.h+pad<=s.h) sides.push([v.x+u*v.w,v.y+v.h+pad]);
+  if(sides.length)return sides[Math.floor(s.rng()*sides.length)];
+ }
+ const edge=Math.floor(s.rng()*4),u=s.rng();
+ return [[-24,u*s.h],[s.w+24,u*s.h],[u*s.w,-24],[u*s.w,s.h+24]][edge];
+}
 function resize(s,w,h){
  const x=w/s.w,y=h/s.h;
  for(const o of [s.player,...s.enemies,...s.gems,...s.shots,...s.bolts,...s.fx]){o.x*=x;o.y*=y;}
  s.w=w;s.h=h;
 }
 function spawn(s,boss=false){
- const edge=Math.floor(s.rng()*4),u=s.rng(),p=[[-24,u*s.h],[s.w+24,u*s.h],[u*s.w,-24],[u*s.w,s.h+24]][edge];
+ const p=spawnPoint(s);
  const q=s.rng();
  const kind=boss?3:(s.wave>=2&&q<.16?4:s.wave>=1&&q<.36?2:q<.64?1:0);
  const spec=[[10,25,57,10,1],[8,17,91,8,1],[16,62,40,16,3],[27,s.wave===5?410:275,53,20,11],[12,43,54,12,3]][kind];
@@ -136,6 +171,21 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
   const dx=target.x-p.x,dy=target.y-p.y;
   if(Math.hypot(dx,dy)>1)p.aim=Math.atan2(dy,dx);
  }
+ if(s.caches){
+  const zone=sectorIndex(s);
+  if(s.sector!==zone){
+   const index=s.sector;s.sector=zone;
+   if(index>=0)s.events.push('sector');
+  }
+  for(const c of s.caches){
+   if(c.used||dist(p,c)>33)continue;
+   if(c.type==='repair'&&s.hp>=s.maxHp)continue;
+   c.used=true;
+   if(c.type==='repair'){s.hp=Math.min(s.maxHp,s.hp+35);s.events.push('cacheRepair');}
+   else{s.xp+=10;s.events.push('cacheXp');}
+   s.fx.push({x:c.x,y:c.y,kind:'nova',rank:1,reach:72,color:c.type==='repair'?'#ffcc9c':'#9becd8',life:.42,max:.42});
+  }
+ }
  if(s.elites<2&&s.t+1e-8>=[60,150][s.elites]){s.elites++;spawn(s,true);s.events.push('boss');}
  s.spawnCd-=dt;
  if(s.spawnCd<=0){
@@ -197,6 +247,6 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
  if(s.t>=DURATION){s.phase='won';s.events.push('won');return;}
  level(s);
 }
-const api={create,step,choose,resize,mods,ranks,roll,stats,upgrades,waves,difficulties,DASH_COOLDOWN,PERIOD,DURATION,TAU,clamp};
+const api={create,createWorld,step,choose,resize,setView,camera,sectorIndex,spawnPoint,sectors,FIELD,mods,ranks,roll,stats,upgrades,waves,difficulties,DASH_COOLDOWN,PERIOD,DURATION,TAU,clamp};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.Switch12=api;
 })(globalThis);

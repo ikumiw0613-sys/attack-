@@ -146,3 +146,32 @@ test('without a pointer, directional weapons still auto-aim at the nearest enemy
  assert.equal(s.shots.length,1);assert.ok(s.shots[0].vy<0);assert.equal(s.player.manualAim,false);
 });
 
+test('camera follows the ship over a larger fixed world and clamps at its edges',()=>{
+ const s=E.createWorld(960,600,()=>.25);
+ const start=E.camera(s);assert.ok(s.w>start.w*2);
+ s.spawnCd=999;for(let i=0;i<120;i++)E.step(s,dt,1,0);
+ assert.ok(E.camera(s).x>start.x+400);
+ const x=s.player.x;E.setView(s,420,480);assert.equal(s.player.x,x);
+ s.player.x=0;s.player.y=0;assert.deepEqual(E.camera(s),{x:0,y:0,w:420,h:480});
+ s.player.x=s.w;s.player.y=s.h;assert.deepEqual(E.camera(s),{x:s.w-420,y:s.h-480,w:420,h:480});
+});
+test('world waves enter just outside the camera and remain inside the map',()=>{
+ const s=E.createWorld(960,600,()=>.35);
+ for(const [x,y] of [[1175,780],[20,20],[2300,60],[20,1510],[2300,1510]]){
+  s.player.x=x;s.player.y=y;const v=E.camera(s),[a,b]=E.spawnPoint(s);
+  assert.ok(a>=0&&a<=s.w&&b>=0&&b<=s.h);
+  assert.ok(a<v.x||a>v.x+v.w||b<v.y||b>v.y+v.h);
+  assert.ok(Math.min(Math.abs(a-v.x),Math.abs(a-v.x-v.w),Math.abs(b-v.y),Math.abs(b-v.y-v.h))<=30);
+ }
+});
+test('repair can be saved and XP pickup can only be used once per run',()=>{
+ const s=E.createWorld(420,480,()=>.42);s.spawnCd=999;
+ const repair=s.caches.find(c=>c.type==='repair');s.player.x=repair.x;s.player.y=repair.y;
+ E.step(s,dt);assert.equal(repair.used,false);
+ s.hp=50;E.step(s,dt);assert.equal(s.hp,85);assert.equal(repair.used,true);
+ s.hp=50;E.step(s,dt);assert.equal(s.hp,50);
+ const xp=s.caches.find(c=>c.type==='xp');s.player.x=xp.x;s.player.y=xp.y;
+ E.step(s,dt);assert.equal(xp.used,true);assert.equal(s.level,2);assert.ok(s.events.includes('cacheXp'));
+ E.choose(s,s.choices[0]);E.step(s,dt);assert.equal(s.level,2);
+});
+
