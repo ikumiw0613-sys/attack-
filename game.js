@@ -210,7 +210,20 @@ function enemy(e){
   g.fillStyle=skin.core;g.fillRect(8,-2,6,4);
  }
  g.restore();
- if(e.kind===3){g.fillStyle='#353e51';g.fillRect(e.x-29,e.y-40,58,4);g.fillStyle=edge;g.fillRect(e.x-29,e.y-40,58*e.hp/e.max,4);}
+}
+// Draw bars in screen axes, above the moving sprites and weapon effects.
+function enemyHealth(e){
+ const boss=e.kind===3;
+ if(e.hp<=0||(!boss&&e.hp>=e.max))return;
+ const width=boss?62:Math.max(18,e.r*2+6),height=boss?6:4;
+ const x=Math.round(E.clamp(e.x-width/2,3,w-width-3));
+ const above=e.y-e.r-height-(boss?11:8);
+ const y=Math.round(above>=4?above:e.y+e.r+7);
+ if(y>=h-height-2||e.x+e.r<0||e.x-e.r>w||e.y+e.r<0||e.y-e.r>h)return;
+ const fill=Math.max(1,Math.round(width*E.clamp(e.hp/e.max,0,1)));
+ g.fillStyle='#080b17';g.fillRect(x-1,y-1,width+2,height+2);
+ g.fillStyle='#48516b';g.fillRect(x,y,width,height);
+ g.fillStyle=boss?'#ffb176':'#a8f3e9';g.fillRect(x,y,fill,height);
 }
 function pilot(p,mod){
  g.save();g.translate(p.x,p.y);g.rotate(p.heading);
@@ -269,6 +282,7 @@ function draw(){
  if(s.slot===1&&mode!=='menu'){const a=s.t*4.5,r=78*E.ranks[s.rank].area;g.lineWidth=1;circle(p.x,p.y,r,'#3a667a',true);for(let i=0;i<3+s.rank;i++){const t=a+i*E.TAU/(3+s.rank);poly(p.x+Math.cos(t)*r,p.y+Math.sin(t)*r,9,3,t+Math.PI/2,mod.color);}}
  g.globalAlpha=s.inv>0&&!motion.matches&&Math.floor(s.inv*18)%2?.45:1;
  pilot(p,mod);g.globalAlpha=1;
+ for(const e of s.enemies)enemyHealth(e);
  const aimTarget=mode==='playing'&&p.manualAim?target():null;
  const inField=aimTarget&&aimTarget.x>=0&&aimTarget.x<=w&&aimTarget.y>=0&&aimTarget.y<=h;
  cv.classList.toggle('aiming',Boolean(inField));
