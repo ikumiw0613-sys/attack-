@@ -127,3 +127,22 @@ test('overdrive increases enemy health and speed, and reduces spawn delay',()=>{
  assert.ok(b.enemies[0].speed>a.enemies[0].speed);
  assert.ok(b.spawnCd<a.spawnCd);
 });
+test('aim directs automatic fire away from a nearer enemy without moving the ship',()=>{
+ const s=quiet();s.enemies.push({x:550,y:300,r:10,hp:50,speed:0,damage:9,hit:0,kind:0});
+ E.step(s,dt,0,0,false,{x:480,y:140});
+ assert.deepEqual([s.player.x,s.player.y],[480,300]);
+ assert.equal(s.shots.length,1);assert.ok(s.shots[0].vy<-580);
+ assert.ok(Math.abs(s.shots[0].vx)<.001);
+});
+test('keyboard movement and dash ignore the direction of cursor aim',()=>{
+ const s=quiet();s.slot=3;
+ E.step(s,dt,1,0,true,{x:480,y:120});
+ assert.ok(s.player.x>489);assert.equal(s.player.y,300);
+ assert.equal(s.shots.length,5);assert.ok(s.shots.every(b=>b.vy<0));
+});
+test('without a pointer, directional weapons still auto-aim at the nearest enemy',()=>{
+ const s=quiet();s.enemies.push({x:480,y:260,r:8,hp:60,speed:0,damage:8,hit:0,kind:1});
+ E.step(s,dt);
+ assert.equal(s.shots.length,1);assert.ok(s.shots[0].vy<0);assert.equal(s.player.manualAim,false);
+});
+

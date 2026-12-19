@@ -6,3 +6,5 @@
 .difficulty{display:inline-flex;gap:3px;padding:3px;margin:0 auto 12px;border:1px solid #45435f;background:#15172a;border-radius:6px;vertical-align:middle}.difficulty button{font:800 10px/1.2 ui-monospace,monospace;letter-spacing:.075em;padding:7px 9px;background:none;border-color:transparent;color:var(--muted)}.difficulty button[aria-pressed=true]{background:#ded7ff;color:#1a1730}.difficulty + .cta{display:block;margin:0 auto}.weapon-warning #count{color:var(--warning)}.weapon-warning #cycle{--meter:var(--warning)}
 @media(max-height:460px){.seal{display:none}.difficulty{margin-bottom:5px}.difficulty button{padding:4px 6px}.panel .cta{padding:8px 14px}}
 
+.arena canvas.aiming{cursor:none}
+

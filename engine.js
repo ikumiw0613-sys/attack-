@@ -52,7 +52,7 @@ const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 function create(w=960,h=600,rng=Math.random,difficulty='standard'){
  const tuning=difficulties[difficulty]??difficulties.standard;
- return {w,h,rng,tuning,phase:'playing',t:0,slot:0,rank:0,round:0,swapFlash:0,player:{x:w/2,y:h/2,aim:0},hp:100,maxHp:100,inv:0,kills:0,level:1,xp:0,need:6,power:1,speed:1,haste:1,magnet:62,cd:0,spawnCd:.3,enemies:[],gems:[],shots:[],bolts:[],fx:[],choices:[],events:[],wave:0,elites:0,cores:0,score:0,chain:0,maxChain:0,chainLeft:0,regen:0,pickups:0,dashCd:0,dashMax:DASH_COOLDOWN,dashLeft:0,dashX:0,dashY:0,waveFlash:2,choicesTaken:[]};
+ return {w,h,rng,tuning,phase:'playing',t:0,slot:0,rank:0,round:0,swapFlash:0,player:{x:w/2,y:h/2,aim:0,heading:0,manualAim:false},hp:100,maxHp:100,inv:0,kills:0,level:1,xp:0,need:6,power:1,speed:1,haste:1,magnet:62,cd:0,spawnCd:.3,enemies:[],gems:[],shots:[],bolts:[],fx:[],choices:[],events:[],wave:0,elites:0,cores:0,score:0,chain:0,maxChain:0,chainLeft:0,regen:0,pickups:0,dashCd:0,dashMax:DASH_COOLDOWN,dashLeft:0,dashX:0,dashY:0,waveFlash:2,choicesTaken:[]};
 }
 function resize(s,w,h){
  const x=w/s.w,y=h/s.h;
@@ -81,13 +81,15 @@ function attack(s){
  const p=s.player,mod=mods[s.slot],rank=ranks[s.rank];
  let nearest=null,range=Infinity;
  for(const e of s.enemies){if(e.hp<=0)continue;const d=dist(p,e);if(d<range){range=d;nearest=e;}}
- const aim=nearest?Math.atan2(nearest.y-p.y,nearest.x-p.x):p.aim;
+ const aim=p.manualAim?p.aim:nearest?Math.atan2(nearest.y-p.y,nearest.x-p.x):p.heading;
+ p.aim=aim;
+ const hasTarget=p.manualAim||nearest;
  const fire=(angle,damage,pierce,speed)=>s.shots.push({x:p.x,y:p.y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,life:1.05,r:slotRadius(s.slot),damage,pierce,color:mod.color,rank:s.rank,slot:s.slot,seen:new Set()});
- if(s.slot===0){if(nearest){fire(aim,16,s.rank===2?2:1,590);if(s.rank>=1)fire(aim+.10,9,1,560);}}
+ if(s.slot===0){if(hasTarget){fire(aim,16,s.rank===2?2:1,590);if(s.rank>=1)fire(aim+.10,9,1,560);}}
  if(s.slot===1){for(const e of s.enemies)if(dist(p,e)<89*rank.area+e.r)hit(s,e,24);s.fx.push({x:p.x,y:p.y,kind:'orbit',rank:s.rank,reach:89*rank.area,color:mod.color,life:.19,max:.19});}
  if(s.slot===2){for(const e of s.enemies)if(dist(p,e)<155*rank.area+e.r)hit(s,e,39);s.fx.push({x:p.x,y:p.y,kind:'nova',rank:s.rank,reach:155*rank.area,color:mod.color,life:.43,max:.43});}
- if(s.slot===3&&nearest){for(let i=-(2+s.rank);i<=2+s.rank;i++)fire(aim+i*.14,13,2,460);}
- if(nearest)s.events.push('shot');
+ if(s.slot===3&&hasTarget){for(let i=-(2+s.rank);i<=2+s.rank;i++)fire(aim+i*.14,13,2,460);}
+ if(hasTarget||s.slot===1||s.slot===2)s.events.push('shot');
 }
 function slotRadius(i){return i===3?3.5:4.5;}
 function level(s){
@@ -105,7 +107,7 @@ function harm(s,damage){
  if(s.inv>0||s.dashLeft>0)return;
  s.hp=Math.max(0,s.hp-damage);s.inv=.71;s.events.push('hit');s.chain=0;s.chainLeft=0;
 }
-function step(s,dt,x=0,y=0,dash=false){
+function step(s,dt,x=0,y=0,dash=false,target=null){
  if(s.phase!=='playing'||!Number.isFinite(dt)||dt<=0)return;
  s.events.length=0;
  dt=Math.min(dt,.05);s.t=clamp(s.t+dt,0,DURATION);
@@ -122,13 +124,18 @@ function step(s,dt,x=0,y=0,dash=false){
  s.chainLeft=Math.max(0,s.chainLeft-dt);if(s.chainLeft===0)s.chain=0;
  s.swapFlash=Math.max(0,s.swapFlash-dt);s.inv=Math.max(0,s.inv-dt);
  const p=s.player,mag=Math.hypot(x,y);
- if(mag>.001)p.aim=Math.atan2(y,x);
+ if(mag>.001)p.heading=Math.atan2(y,x);
  s.dashCd=Math.max(0,s.dashCd-dt);s.dashLeft=Math.max(0,s.dashLeft-dt);
- if(dash&&s.dashCd<=1e-8){s.dashCd=s.dashMax;s.dashLeft=.18;s.dashX=Math.cos(p.aim);s.dashY=Math.sin(p.aim);s.events.push('dash');}
+ if(dash&&s.dashCd<=1e-8){s.dashCd=s.dashMax;s.dashLeft=.18;s.dashX=Math.cos(p.heading);s.dashY=Math.sin(p.heading);s.events.push('dash');}
  if(s.dashLeft>0){
   s.fx.push({x:p.x,y:p.y,kind:'trail',color:mods[s.slot].color,life:.2,max:.2});
   p.x=clamp(p.x+s.dashX*635*dt,14,s.w-14);p.y=clamp(p.y+s.dashY*635*dt,14,s.h-14);
  }else if(mag>.001){const f=215*s.speed*dt/Math.max(1,mag);p.x=clamp(p.x+x*f,14,s.w-14);p.y=clamp(p.y+y*f,14,s.h-14);}
+ p.manualAim=Boolean(target&&Number.isFinite(target.x)&&Number.isFinite(target.y));
+ if(p.manualAim){
+  const dx=target.x-p.x,dy=target.y-p.y;
+  if(Math.hypot(dx,dy)>1)p.aim=Math.atan2(dy,dx);
+ }
  if(s.elites<2&&s.t+1e-8>=[60,150][s.elites]){s.elites++;spawn(s,true);s.events.push('boss');}
  s.spawnCd-=dt;
  if(s.spawnCd<=0){
