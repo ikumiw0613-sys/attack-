@@ -49,9 +49,9 @@ test('contact damage has a cooldown and can end the run',()=>{
  for(let i=0;i<60;i++)E.step(s,dt);
  assert.equal(s.hp,0);assert.equal(s.phase,'lost');
 });
-test('elite arrives at 2:18; survival at 3:00 wins and resets cleanly',()=>{
- const s=quiet();s.t=138-dt/2;s.round=11;
- E.step(s,dt);assert.equal(s.bossSpawned,true);assert.equal(s.enemies[0].kind,3);
+test('elite arrives at 1:00; survival at 3:00 wins and resets cleanly',()=>{
+ const s=quiet();s.t=60-dt/2;s.round=4;
+ E.step(s,dt);assert.equal(s.elites,1);assert.equal(s.enemies[0].kind,3);
  s.t=180-dt;E.step(s,dt);assert.equal(s.phase,'won');
  assert.equal(E.create().slot,0);assert.equal(E.create().hp,100);
 });
@@ -79,4 +79,51 @@ test('rank upgrades base damage, fire interval and relevant count or range',()=>
   assert.ok(epic.interval<normal.interval);
   assert.ok(epic.count>normal.count||epic.range>normal.range);
  }
+});
+test('wave progression, elapsed time goal and final elite',()=>{
+ const s=quiet();s.t=30-dt;E.step(s,dt);
+ assert.equal(s.wave,1);assert.ok(s.events.includes('wave'));
+ s.t=150-dt;s.elites=1;E.step(s,dt);
+ assert.equal(s.wave,5);assert.equal(s.elites,2);assert.equal(s.enemies[0].max,410);
+});
+test('dash ignores contact and cannot be repeated before recovery',()=>{
+ const s=quiet();
+ s.cd=600;s.enemies.push({x:480,y:300,r:50,hp:100,speed:0,damage:10,hit:0,kind:0});
+ E.step(s,dt,1,0,true);
+ assert.ok(s.events.includes('dash'));assert.equal(s.hp,100);
+ assert.ok(s.player.x>489);assert.ok(s.dashCd>3);
+ E.step(s,dt,1,0,true);assert.ok(!s.events.includes('dash'));
+ for(let i=0;i<200;i++)E.step(s,dt,1,0);
+ E.step(s,dt,-1,0,true);assert.ok(s.events.includes('dash'));
+});
+test('turret telegraphs a volley before it launches',()=>{
+ const s=quiet();s.cd=600;
+ const turret={x:365,y:300,r:12,hp:100,speed:0,damage:10,hit:0,kind:4,fire:0,wind:0,angle:0};
+ s.enemies.push(turret);E.step(s,dt);
+ assert.ok(turret.wind>0);assert.equal(s.bolts.length,0);
+ for(let i=0;i<37;i++)E.step(s,dt);
+ assert.equal(s.bolts.length,1);assert.equal(s.hp,100);
+ for(let i=0;i<45;i++)E.step(s,dt);
+ assert.equal(s.hp,92);
+});
+test('elite core only changes a later roll and is consumed once',()=>{
+ const s=quiet();s.cd=600;s.gems.push({x:480,y:300,value:1,core:true});
+ E.step(s,dt);assert.equal(s.cores,1);assert.equal(s.rank,0);
+ s.t=12-dt;E.step(s,dt);
+ assert.equal(s.cores,0);assert.equal(s.rank,2);
+ s.t=24-dt;s.rng=()=>.12;E.step(s,dt);assert.equal(s.rank,0);
+});
+test('score chain builds from kills and resets on hit',()=>{
+ const s=quiet();s.slot=2;
+ for(let i=0;i<5;i++)s.enemies.push({x:520+i,y:302,r:10,hp:1,speed:0,damage:9,hit:0,value:1,kind:0});
+ E.step(s,dt);assert.equal(s.score,540);assert.equal(s.chain,5);
+ s.enemies.push({x:480,y:300,r:10,hp:100,speed:0,damage:9,hit:0,kind:0});
+ E.step(s,dt);assert.equal(s.chain,0);assert.equal(s.maxChain,5);
+});
+test('overdrive increases enemy health and speed, and reduces spawn delay',()=>{
+ const a=E.create(960,580,()=>.3),b=E.create(960,580,()=>.3,'overdrive');
+ a.spawnCd=b.spawnCd=0;E.step(a,dt);E.step(b,dt);
+ assert.ok(b.enemies[0].hp>a.enemies[0].hp);
+ assert.ok(b.enemies[0].speed>a.enemies[0].speed);
+ assert.ok(b.spawnCd<a.spawnCd);
 });
