@@ -2,7 +2,7 @@
 'use strict';
 const E=window.Switch12,$=id=>document.getElementById(id);
 const cv=$('field'),g=cv.getContext('2d'), keys=new Set();
-const nodes=Object.fromEntries(['time','hp','health','xp','level','kills','weapon','rank','stats','cycle','count','panel','eyebrow','title','desc','choices','action','tips','pause','record','switchNotice','sound','music','dash','dashBar','dashState','score','waveBanner','waveCode','waveTitle','waveMeter','waveNum','waveName','summary','heroSeal','weaponGlyph','core','minimap','sector','supplies','mapNotice','difficulty'].map(id=>[id,$(id)]));
+const nodes=Object.fromEntries(['time','hp','health','xp','level','kills','weapon','rank','stats','cycle','count','panel','eyebrow','title','desc','choices','action','tips','pause','record','switchNotice','sound','music','dash','dashBar','dashState','score','waveBanner','waveCode','waveTitle','waveMeter','waveNum','waveName','summary','heroSeal','weaponGlyph','core','minimap','sector','supplies','mapNotice','difficulty','buildBadge','buildName','buildNext','buildTrack'].map(id=>[id,$(id)]));
 let s=E.createWorld(960,600),mode='menu',stick=null,mouseAim=null,last=0,w=960,h=600,scale=1,acc=0,notice='',best=[0,0,0],hudMemo='',dashQueued=false,visualMemo='',lastHit=-9,chosenMode='standard',floorCache=null,mapNotice='',mapUntil=0;
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 try{const stored=JSON.parse(localStorage.getItem('switch12.best'));if(Array.isArray(stored)&&(stored.length===2||stored.length===3)&&stored.every(n=>Number.isFinite(n)&&n>=0))best=[stored[0],stored[1],stored[2]??0];}catch{}
@@ -73,19 +73,39 @@ function state(next){
  }[next];
  nodes.eyebrow.textContent=data[0];
  if(next==='menu')nodes.title.innerHTML='SWITCH<span>//12</span>';else nodes.title.textContent=data[1];
- nodes.desc.textContent=data[2];nodes.action.textContent=data[3]+' ↗';nodes.tips.textContent=data[4];
+ nodes.desc.textContent=data[2];
+ const choosingBuild=next==='upgrade'&&!s.build;
+ nodes.choices.classList.toggle('build-pick',choosingBuild);
+ if(choosingBuild){nodes.eyebrow.textContent='機体ビルド / LEVEL 02';nodes.title.textContent='戦い方を選ぶ';nodes.desc.textContent='ここで選んだ効果は、武器が変わっても最後まで残ります。';nodes.tips.textContent='Lv.4とLv.7で進化 / 1・2キーでも選択';}nodes.action.textContent=data[3]+' ↗';nodes.tips.textContent=data[4];
  if(next==='won'||next==='lost'){
   nodes.summary.replaceChildren(...[['生存',clock(s.t)],['スコア',pad(s.score,6)],['最大チェイン',s.maxChain+'×']].map(([label,value])=>{const d=document.createElement('div'),l=document.createElement('span');l.textContent=label;d.append(l,String(value));return d;}));
  }
  if(next==='upgrade'){
   nodes.choices.replaceChildren(...s.choices.map((id,i)=>{
-   const info=E.upgrades[id],b=document.createElement('button'),hint=document.createElement('span');b.type='button';b.textContent=(i+1)+' / '+info.name;hint.textContent=info.text;b.append(hint);b.onclick=()=>select(i);return b;
+   const info=choosingBuild?E.builds[id]:E.upgrades[id],b=document.createElement('button'),hint=document.createElement('span');
+   b.type='button';b.textContent=(i+1)+' / '+(choosingBuild?info.icon+' ':'')+info.name;
+   hint.textContent=choosingBuild?info.desc[0]:info.text;b.append(hint);
+   if(choosingBuild){
+    b.style.setProperty('--pick',info.color);
+    const detail=document.createElement('small');detail.textContent='Lv.4 '+info.desc[1]+' Lv.7 '+info.desc[2];b.append(detail);
+   }
+   b.onclick=()=>select(i);return b;
   }));
   nodes.choices.firstElementChild?.focus({preventScroll:true});
  }else if(next!=='menu')nodes.action.focus({preventScroll:true});
 }
 function start(){s=E.createWorld(w,h,Math.random,chosenMode);mapNotice='';mapUntil=0;Object.assign(s,E.roll(s.rng));notice='';hudMemo='';visualMemo='';lastHit=-9;soundSystem.setPlaying(true,true);state('playing');if(soundSettings.fx||soundSettings.music)soundSystem.unlock().then(ok=>{if(ok&&mode==='playing')soundSystem.cue('start');});}
-function select(i){if(mode==='upgrade'&&E.choose(s,s.choices[i])){soundSystem.cue('ui');state(s.phase);}}
+function select(i){
+ const before=s.buildTier;
+ if(mode==='upgrade'&&E.choose(s,s.choices[i])){
+  if(s.buildTier>before){
+   const build=E.builds[s.build];
+   mapNotice=build.icon+' '+build.name+' '+['','I','II','III'][s.buildTier]+' / '+build.desc[s.buildTier-1];
+   mapUntil=s.t+3.35;soundSystem.cue('buildUp');
+  }else soundSystem.cue('ui');
+  state(s.phase);
+ }
+}
 nodes.difficulty.addEventListener('click',event=>{
  const button=event.target.closest('button[data-difficulty]');if(!button)return;
  chosenMode=button.dataset.difficulty;
@@ -263,6 +283,13 @@ function enemyHealth(e,cam){
 }
 function pilot(p,mod){
  g.save();g.translate(p.x,p.y);g.rotate(p.heading);
+ if(s.build){
+  const c=E.builds[s.build].color,tier=s.buildTier;g.lineWidth=1.3;
+  for(let j=0;j<tier;j++){
+   const dx=17+j*6;
+   for(const sign of [-1,1])poly(-dx,sign*(12+j*2),2.9+j*.38,s.build==='echo'?4:3,0,c,true);
+  }
+ }
  g.lineWidth=1.1;g.lineJoin='round';
  const thrust=s.dashLeft>0?15:motion.matches?4:5+2*Math.sin(s.t*31);
  plate([[-9,-7],[-12-thrust,-5],[-9,-2]],'#67dbea');
@@ -315,6 +342,22 @@ function map(cam){
  mg.globalAlpha=1;
  mg.fillStyle='#eeeaff';mg.beginPath();mg.arc(s.player.x*fx,s.player.y*fy,3.1,0,E.TAU);mg.fill();
 }
+function phaseTrace(path){
+ const a=E.clamp((path.until-s.t)/path.duration,0,1);
+ if(path.points.length<2)return;
+ const line=(width,color,alpha)=>{
+  g.globalAlpha=alpha;g.lineWidth=width;g.strokeStyle=color;g.lineCap='round';g.lineJoin='round';
+  g.beginPath();path.points.forEach((p,i)=>g[i?'lineTo':'moveTo'](p.x,p.y));g.stroke();
+ };
+ g.save();
+ line(path.radius*2,'#57dfc5',a*.16);
+ line(path.tier>=2?7:4,'#68e9cc',a*.48);
+ line(1.8,'#defff7',a*.92);
+ if(path.tier>=2){
+  g.globalAlpha=a*.78;for(let i=1;i<path.points.length;i+=3)poly(path.points[i].x,path.points[i].y,3,4,Math.PI/4,'#b1fff1');
+ }
+ g.restore();
+}
 function draw(){
  const cam=E.camera(s,w,h);
  g.setTransform(scale,0,0,scale,0,0);
@@ -323,6 +366,7 @@ function draw(){
  g.save();g.translate(-cam.x,-cam.y);
  const visible=o=>o.x>cam.x-185&&o.x<cam.x+w+185&&o.y>cam.y-185&&o.y<cam.y+h+185;
  for(const c of s.caches??[])if(visible(c))supplies(c);
+ for(const path of s.paths)if(path.points.some(visible))phaseTrace(path);
  if(mode==='menu'){
   const art=[[.13,.22,10,0],[.83,.19,27,3],[.18,.77,16,2],[.89,.73,12,4],[.62,.87,8,1],[.34,.13,10,0]];
   art.forEach(([x,y,r,kind])=>enemy({x:cam.x+w*x,y:cam.y+h*y,r,kind,hp:100,max:100,wind:0,hit:0}));
@@ -341,6 +385,7 @@ function draw(){
   if(!visible(f))continue;
   if(motion.matches&&f.kind==='pop')continue;
   const a=f.life/f.max;
+  if(f.kind==='echoPing'){g.globalAlpha=a*.77;g.lineWidth=2;circle(f.x,f.y,12+(1-a)*30,f.color,true);g.setLineDash([3,5]);circle(f.x,f.y,20+(1-a)*38,f.color,true);g.setLineDash([]);g.globalAlpha=1;continue;}
   if(f.kind==='trail'){if(!motion.matches){g.globalAlpha=a*.3;poly(f.x,f.y,12,4,0,f.color);g.globalAlpha=1;}continue;}
   if(f.kind==='pop'&&!motion.matches){for(let i=0;i<6;i++){const angle=i*E.TAU/6;const r=(1-a)*30;g.globalAlpha=a*.85;poly(f.x+Math.cos(angle)*r,f.y+Math.sin(angle)*r,2.2,4,angle,f.color);}g.globalAlpha=1;}
   g.globalAlpha=a*.75;g.lineWidth=f.kind==='nova'?3:1.6;
@@ -388,9 +433,15 @@ function ui(){
  nodes.dashBar.max=s.dashMax;nodes.dashBar.value=s.dashMax-s.dashCd;
  nodes.score.textContent='SCORE '+pad(s.score,6);
  const zone=s.sector<0?E.sectorIndex(s):s.sector,remainingCaches=s.caches?.filter(c=>!c.used).length??0;
- const meta=[s.slot,s.rank,s.wave,s.cores,zone,remainingCaches].join('/');
+ const meta=[s.slot,s.rank,s.wave,s.cores,zone,remainingCaches,s.build,s.buildTier].join('/');
  if(meta!==visualMemo){
   const wv=E.waves[s.wave];visualMemo=meta;
+  const build=s.build?E.builds[s.build]:null;
+  nodes.buildName.textContent=build?build.icon+' '+build.name+' '+['','I','II','III'][s.buildTier]:'未選択';
+  nodes.buildBadge.style.setProperty('--build',build?.color??'#a3adc7');
+  nodes.buildNext.textContent=build?(s.buildTier===3?'最終段階':('次の進化 Lv.'+(s.buildTier===1?4:7))):'Lv.2で残響か位相を選ぶ';
+  nodes.buildTrack.setAttribute('aria-label','機体ビルドの進化段階 '+s.buildTier+'/3');
+  Array.from(nodes.buildTrack.children).forEach((el,i)=>el.classList.toggle('on',i<s.buildTier));
   nodes.sector.textContent=E.sectors[zone].name;nodes.supplies.textContent='補給 '+remainingCaches+'/4';
   nodes.core.classList.toggle('charged',s.cores>0);nodes.core.textContent=s.cores?'コア '+s.cores+' / 次はEPIC確定':'大型機のコアで次がEPIC確定';
   nodes.waveNum.textContent=pad(s.wave+1,2)+' / 06';nodes.waveName.textContent=wv.name;nodes.waveCode.textContent='WAVE '+pad(s.wave+1,2)+' / '+wv.tag;nodes.waveTitle.textContent=wv.name;
@@ -417,6 +468,7 @@ function loop(now){
     if(['dash','core','wave','kill','gem','danger','enemyShot','level'].includes(e))soundSystem.cue(e);
     if(e==='sector'&&s.t>=mapUntil){mapNotice=E.sectors[s.sector].tag+' / '+E.sectors[s.sector].name;mapUntil=s.t+1.4;}
     if(e==='cacheRepair'||e==='cacheXp'){mapNotice=e==='cacheRepair'?'SUPPLY / 体力 +35（上限まで）':'SUPPLY / 経験値 +10';mapUntil=s.t+2.1;soundSystem.cue(e==='cacheRepair'?'repair':'xp');}
+    if(e==='echoFire'||e==='phaseBurst')soundSystem.cue(e);
     if(e==='shot')soundSystem.cue(soundSystem.weaponCues[s.slot],s.rank);
    }
    if(s.phase!=='playing'){if(s.phase==='lost'||s.phase==='won'){record();soundSystem.cue(s.phase==='won'?'win':'lost');}state(s.phase);}

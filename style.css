@@ -16,3 +16,15 @@
 
 .tools button[aria-pressed=true]{color:var(--cyan);border-color:#416864}.tools button{white-space:nowrap}@media(max-width:395px){header{gap:5px}.tools{gap:4px}.tools button{font-size:10px;padding:7px 5px}}
 
+.build-badge{--build:#a3adc7;border-top:1px solid var(--line);margin-top:10px;padding-top:8px}
+.build-badge>span{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.build-badge b{color:var(--build);font-size:12px}
+.build-badge #buildNext{display:block;margin-top:4px;font-size:9px;letter-spacing:.02em}
+.build-track{display:flex;gap:3px;margin:6px 0 0}
+.build-track i{height:3px;flex:1;border-radius:2px;background:#383d54}
+.build-track i.on{background:var(--build);box-shadow:0 0 5px var(--build)}
+.choices.build-pick{grid-template-columns:repeat(2,minmax(0,1fr))}
+.choices.build-pick button{border-top:3px solid var(--pick);color:var(--pick);padding:12px;line-height:1.45}
+.choices.build-pick small{display:block;color:#b9b8dd;font-size:10px;letter-spacing:0;margin-top:9px}
+@media(max-width:480px){.build-badge{margin-top:6px;padding-top:5px}.build-badge b{font-size:10px}}
+

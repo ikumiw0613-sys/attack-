@@ -41,6 +41,13 @@ const DASH_COOLDOWN=3.2;
 const FIELD={width:2350,height:1560};
 const sectors=[{name:'観測アンテナ',tag:'ARRAY / NW',color:'#88dccd'},{name:'冷却区画',tag:'COOLANT / NE',color:'#88b9f1'},{name:'貨物ヤード',tag:'CARGO / SW',color:'#edb383'},{name:'送信施設',tag:'RELAY / SE',color:'#bdabfa'}];
 const difficulties={standard:{hp:1,pace:1,speed:1,score:1},overdrive:{hp:1.34,pace:.86,speed:1.20,score:1.5}};
+const builds={
+ echo:{name:'残響',code:'ECHO',icon:'◎',color:'#d0b5ff',
+  desc:['攻撃が0.23秒後に残り、もう一度当たる。','残響が2回発生。','2回目が広がり、より強くなる。']},
+ phase:{name:'位相',code:'PHASE',icon:'↯',color:'#8cf7de',
+  desc:['ダッシュで敵に当たる軌跡を残す。','幅が広がり、軌跡が長く残る。','さらにダッシュの終点で衝撃波。']}
+};
+const buildTier=level=>level>=7?3:level>=4?2:1;
 const upgrades=[
  {name:'出力アップ',text:'全武器のダメージ +25%',apply:s=>s.power+=.25},
  {name:'ブースター',text:'移動速度 +12%',apply:s=>s.speed+=.12},
@@ -54,7 +61,7 @@ const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 function create(w=960,h=600,rng=Math.random,difficulty='standard'){
  const tuning=difficulties[difficulty]??difficulties.standard;
- return {w,h,rng,tuning,phase:'playing',t:0,slot:0,rank:0,round:0,swapFlash:0,player:{x:w/2,y:h/2,aim:0,heading:0,manualAim:false},hp:100,maxHp:100,inv:0,kills:0,level:1,xp:0,need:6,power:1,speed:1,haste:1,magnet:62,cd:0,spawnCd:.3,enemies:[],gems:[],shots:[],bolts:[],fx:[],choices:[],events:[],wave:0,elites:0,cores:0,score:0,chain:0,maxChain:0,chainLeft:0,regen:0,pickups:0,dashCd:0,dashMax:DASH_COOLDOWN,dashLeft:0,dashX:0,dashY:0,waveFlash:2,choicesTaken:[]};
+ return {w,h,rng,tuning,phase:'playing',t:0,slot:0,rank:0,round:0,swapFlash:0,player:{x:w/2,y:h/2,aim:0,heading:0,manualAim:false},hp:100,maxHp:100,inv:0,kills:0,level:1,xp:0,need:6,power:1,speed:1,haste:1,magnet:62,cd:0,spawnCd:.3,enemies:[],gems:[],shots:[],bolts:[],fx:[],choices:[],events:[],wave:0,elites:0,cores:0,score:0,chain:0,maxChain:0,chainLeft:0,regen:0,pickups:0,dashCd:0,dashMax:DASH_COOLDOWN,dashLeft:0,dashX:0,dashY:0,build:null,buildTier:0,echoes:[],paths:[],activePath:null,waveFlash:2,choicesTaken:[]};
 }
 function setView(s,w,h){
  s.view={w:Math.min(s.w,w),h:Math.min(s.h,h)};
@@ -102,9 +109,9 @@ function spawn(s,boss=false){
  const hp=Math.round(spec[1]*(boss?1:1+.09*s.wave)*s.tuning.hp);
  s.enemies.push({x:p[0],y:p[1],kind,r:spec[0],hp,max:hp,speed:(spec[2]+(boss?0:Math.min(16,s.t*.1)))*s.tuning.speed,damage:spec[3],value:spec[4],hit:0,fire:1.65+s.rng()*.65,wind:0,angle:0});
 }
-function hit(s,e,n){
+function hit(s,e,n,rank=-1){
  if(e.hp<=0)return;
- e.hp-=n*s.power*ranks[s.rank].power;e.hit=.095;
+ e.hp-=n*s.power*(rank<0?1:ranks[rank].power);e.hit=.095;
  if(e.hp>0)return;
  s.kills++;s.events.push('kill');s.chain++;s.maxChain=Math.max(s.maxChain,s.chain);s.chainLeft=3.6;
  s.score+=Math.round((e.kind===3?750:e.kind===4?180:e.kind===2?130:90)*Math.min(4,1+Math.floor((s.chain-1)/4))*s.tuning.score);
@@ -112,31 +119,65 @@ function hit(s,e,n){
  if(s.fx.length<120)s.fx.push({x:e.x,y:e.y,kind:'pop',color:e.kind===3?'#ffd084':'#ff85c0',life:.26,max:.26});
  if(e.kind===3)s.events.push('bossDown');
 }
+function release(s,o,factor=1,spread=1,echo=false){
+ const {slot,rank,aim,x,y}=o,mod=mods[slot],r=ranks[rank],origin={x,y};
+ const color=echo?builds.echo.color:mod.color;
+ const fire=(angle,damage,pierce,speed)=>s.shots.push({x,y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,life:1.05,r:slotRadius(slot),damage:damage*factor,pierce,color,rank,slot,echo,seen:new Set()});
+ if(slot===0){
+  fire(aim,16,rank===2?2:1,590);
+  if(rank>=1)fire(aim+.10*spread,9,1,560);
+  if(spread>1&&echo)fire(aim-.15,11,1,550);
+ }
+ if(slot===1||slot===2){
+  const reach=(slot===1?89:155)*r.area*spread;
+  for(const e of s.enemies)if(dist(origin,e)<reach+e.r)hit(s,e,(slot===1?24:39)*factor,rank);
+  const life=slot===1?.19:.43;
+  s.fx.push({x,y,kind:slot===1?'orbit':'nova',rank,reach,color,life,max:life});
+ }
+ if(slot===3){for(let i=-(2+rank);i<=2+rank;i++)fire(aim+i*.14*spread,13,2,460);}
+ if(echo)s.fx.push({x,y,kind:'echoPing',color,life:.33,max:.33});
+}
 function attack(s){
- const p=s.player,mod=mods[s.slot],rank=ranks[s.rank];
- let nearest=null,range=Infinity;
+ const p=s.player;let nearest=null,range=Infinity;
  for(const e of s.enemies){if(e.hp<=0)continue;const d=dist(p,e);if(d<range){range=d;nearest=e;}}
  const aim=p.manualAim?p.aim:nearest?Math.atan2(nearest.y-p.y,nearest.x-p.x):p.heading;
  p.aim=aim;
- const hasTarget=p.manualAim||nearest;
- const fire=(angle,damage,pierce,speed)=>s.shots.push({x:p.x,y:p.y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,life:1.05,r:slotRadius(s.slot),damage,pierce,color:mod.color,rank:s.rank,slot:s.slot,seen:new Set()});
- if(s.slot===0){if(hasTarget){fire(aim,16,s.rank===2?2:1,590);if(s.rank>=1)fire(aim+.10,9,1,560);}}
- if(s.slot===1){for(const e of s.enemies)if(dist(p,e)<89*rank.area+e.r)hit(s,e,24);s.fx.push({x:p.x,y:p.y,kind:'orbit',rank:s.rank,reach:89*rank.area,color:mod.color,life:.19,max:.19});}
- if(s.slot===2){for(const e of s.enemies)if(dist(p,e)<155*rank.area+e.r)hit(s,e,39);s.fx.push({x:p.x,y:p.y,kind:'nova',rank:s.rank,reach:155*rank.area,color:mod.color,life:.43,max:.43});}
- if(s.slot===3&&hasTarget){for(let i=-(2+s.rank);i<=2+s.rank;i++)fire(aim+i*.14,13,2,460);}
- if(hasTarget||s.slot===1||s.slot===2)s.events.push('shot');
+ if(!(p.manualAim||nearest||s.slot===1||s.slot===2))return;
+ const shot={x:p.x,y:p.y,slot:s.slot,rank:s.rank,aim};
+ release(s,shot);s.events.push('shot');
+ if(s.build==='echo'){
+  s.echoes.push({...shot,at:s.t+.23,factor:s.buildTier===1?.38:.34,spread:1});
+  if(s.buildTier>=2)s.echoes.push({...shot,at:s.t+.48,factor:s.buildTier===3?.47:.28,spread:s.buildTier===3?1.28:1});
+ }
+}
+function segmentGap(e,a,b){
+ const dx=b.x-a.x,dy=b.y-a.y,n=dx*dx+dy*dy;
+ const f=n?clamp(((e.x-a.x)*dx+(e.y-a.y)*dy)/n,0,1):0;
+ return Math.hypot(e.x-a.x-dx*f,e.y-a.y-dy*f);
+}
+function pathsStep(s){
+ for(const path of s.paths){
+  if(path.until<=s.t)continue;
+  const pts=path.points;
+  for(const e of s.enemies){
+   if(e.hp<=0||path.hit.has(e))continue;
+   for(let i=1;i<pts.length;i++)if(segmentGap(e,pts[i-1],pts[i])<e.r+path.radius){path.hit.add(e);hit(s,e,path.damage);break;}
+  }
+ }
+ s.paths=s.paths.filter(path=>path.until>s.t);
 }
 function slotRadius(i){return i===3?3.5:4.5;}
 function level(s){
  if(s.xp<s.need)return;
  s.xp-=s.need;s.level++;s.need=6+Math.floor((s.level-1)*2.5);
- const pool=upgrades.map((_,i)=>i);
- s.choices=Array.from({length:3},()=>pool.splice(Math.floor(s.rng()*pool.length),1)[0]);
+ if(!s.build)s.choices=Object.keys(builds);
+ else{const pool=upgrades.map((_,i)=>i);s.choices=Array.from({length:3},()=>pool.splice(Math.floor(s.rng()*pool.length),1)[0]);}
  s.phase='upgrade';s.events.push('level');
 }
 function choose(s,id){
  if(s.phase!=='upgrade'||!s.choices.includes(id))return false;
- upgrades[id].apply(s);s.choicesTaken.push(id);s.choices=[];s.phase='playing';level(s);return true;
+ if(typeof id==='string'){s.build=id;}else upgrades[id].apply(s);
+ s.buildTier=buildTier(s.level);s.choicesTaken.push(id);s.choices=[];s.phase='playing';level(s);return true;
 }
 function harm(s,damage){
  if(s.inv>0||s.dashLeft>0)return;
@@ -161,10 +202,26 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
  const p=s.player,mag=Math.hypot(x,y);
  if(mag>.001)p.heading=Math.atan2(y,x);
  s.dashCd=Math.max(0,s.dashCd-dt);s.dashLeft=Math.max(0,s.dashLeft-dt);
- if(dash&&s.dashCd<=1e-8){s.dashCd=s.dashMax;s.dashLeft=.18;s.dashX=Math.cos(p.heading);s.dashY=Math.sin(p.heading);s.events.push('dash');}
+ if(s.activePath&&s.dashLeft===0){
+  const track=s.activePath;s.activePath=null;
+  if(track.tier===3){
+   for(const e of s.enemies)if(dist(p,e)<82+e.r)hit(s,e,32);
+   s.fx.push({x:p.x,y:p.y,kind:'nova',rank:2,reach:82,color:builds.phase.color,life:.43,max:.43});
+   s.events.push('phaseBurst');
+  }
+ }
+ if(dash&&s.dashCd<=1e-8){
+  s.dashCd=s.dashMax;s.dashLeft=.18;s.dashX=Math.cos(p.heading);s.dashY=Math.sin(p.heading);s.events.push('dash');
+  if(s.build==='phase'){
+   const tier=s.buildTier,duration=tier===1?.85:1.45;
+   s.activePath={points:[{x:p.x,y:p.y}],tier,radius:[0,15,24,30][tier],damage:[0,29,36,46][tier],duration,until:s.t+duration,hit:new Set()};
+   s.paths.push(s.activePath);
+  }
+ }
  if(s.dashLeft>0){
   s.fx.push({x:p.x,y:p.y,kind:'trail',color:mods[s.slot].color,life:.2,max:.2});
   p.x=clamp(p.x+s.dashX*635*dt,14,s.w-14);p.y=clamp(p.y+s.dashY*635*dt,14,s.h-14);
+  if(s.activePath)s.activePath.points.push({x:p.x,y:p.y});
  }else if(mag>.001){const f=215*s.speed*dt/Math.max(1,mag);p.x=clamp(p.x+x*f,14,s.w-14);p.y=clamp(p.y+y*f,14,s.h-14);}
  p.manualAim=Boolean(target&&Number.isFinite(target.x)&&Number.isFinite(target.y));
  if(p.manualAim){
@@ -221,13 +278,15 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
   const av=a.kind===3?.25:1,bv=b.kind===3?.25:1;
   a.x+=nx*k*av;a.y+=ny*k*av;b.x-=nx*k*bv;b.y-=ny*k*bv;
  }
+ pathsStep(s);
+ if(s.echoes.length){const pending=[];for(const echo of s.echoes){if(echo.at<=s.t+1e-8){release(s,echo,echo.factor,echo.spread,true);s.events.push('echoFire');}else pending.push(echo);}s.echoes=pending;}
  s.cd-=dt;
  if(s.cd<=0){attack(s);s.cd=stats(s).interval;}
  for(const b of s.shots){
   b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;
   if(b.x < -45||b.x>s.w+45||b.y < -45||b.y>s.h+45)b.life=0;
   if(b.life<=0)continue;
-  for(const e of s.enemies)if(e.hp>0&&!b.seen.has(e)&&dist(e,b)<e.r+b.r){b.seen.add(e);hit(s,e,b.damage);b.pierce--;if(b.pierce<=0){b.life=0;break;}}
+  for(const e of s.enemies)if(e.hp>0&&!b.seen.has(e)&&dist(e,b)<e.r+b.r){b.seen.add(e);hit(s,e,b.damage,b.rank);b.pierce--;if(b.pierce<=0){b.life=0;break;}}
  }
  for(const b of s.bolts){
   b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;
@@ -247,6 +306,6 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
  if(s.t>=DURATION){s.phase='won';s.events.push('won');return;}
  level(s);
 }
-const api={create,createWorld,step,choose,resize,setView,camera,sectorIndex,spawnPoint,sectors,FIELD,mods,ranks,roll,stats,upgrades,waves,difficulties,DASH_COOLDOWN,PERIOD,DURATION,TAU,clamp};
+const api={create,createWorld,step,choose,resize,setView,camera,sectorIndex,spawnPoint,sectors,FIELD,builds,buildTier,mods,ranks,roll,stats,upgrades,waves,difficulties,DASH_COOLDOWN,PERIOD,DURATION,TAU,clamp};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.Switch12=api;
 })(globalThis);

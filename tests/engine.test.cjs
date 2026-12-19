@@ -30,7 +30,7 @@ test('movement is normalized and constrained to arena',()=>{
 test('XP pickup pauses until a distinct valid upgrade is chosen',()=>{
  const s=quiet();s.gems.push({x:480,y:300,value:6});
  E.step(s,dt);assert.equal(s.phase,'upgrade');assert.equal(s.level,2);
- assert.equal(new Set(s.choices).size,3);
+ assert.deepEqual(s.choices,['echo','phase']);
  const t=s.t;E.step(s,dt);assert.equal(s.t,t);
  assert.equal(E.choose(s,-1),false);
  assert.equal(E.choose(s,s.choices[0]),true);assert.equal(s.phase,'playing');
@@ -175,3 +175,38 @@ test('repair can be saved and XP pickup can only be used once per run',()=>{
  E.choose(s,s.choices[0]);E.step(s,dt);assert.equal(s.level,2);
 });
 
+test('build is chosen at level 2, evolves at 4 and 7, and survives weapon changes',()=>{
+ const s=quiet();s.xp=s.need;E.step(s,dt);assert.equal(E.choose(s,'phase'),true);
+ assert.equal(s.buildTier,1);
+ for(let target=3;target<=7;target++){
+  s.xp=s.need;E.step(s,dt);
+  assert.equal(s.level,target);assert.equal(new Set(s.choices).size,3);
+  assert.ok(s.choices.every(i=>typeof i==='number'));E.choose(s,s.choices[0]);
+  assert.equal(s.buildTier,target>=7?3:target>=4?2:1);
+ }
+ s.t=12-dt;E.step(s,dt);assert.notEqual(s.slot,0);
+ assert.deepEqual([s.build,s.buildTier],['phase',3]);
+});
+test('echo stores its original weapon and tier 3 releases two distinct repeats',()=>{
+ const s=quiet();s.build='echo';s.buildTier=3;s.slot=0;
+ E.step(s,dt,0,0,false,{x:900,y:300});
+ assert.equal(s.shots.length,1);assert.equal(s.echoes.length,2);
+ s.slot=2;s.cd=100;
+ const echos=[];
+ for(let i=0;i<33;i++){
+  E.step(s,dt);
+  if(s.events.includes('echoFire'))echos.push(s.shots.filter(b=>b.echo).length);
+ }
+ assert.deepEqual(echos,[1,3]);assert.ok(s.shots.filter(b=>b.echo).every(b=>b.slot===0));
+});
+test('phase dashes damage with their trail once per enemy, then burst at tier 3',()=>{
+ const s=quiet();s.cd=100;s.build='phase';s.buildTier=3;
+ const target={x:523,y:310,r:10,hp:170,speed:0,damage:0,hit:0,kind:0,value:1};
+ s.enemies.push(target);
+ E.step(s,dt,1,0,true);
+ let burst=false;
+ for(let i=0;i<14;i++){E.step(s,dt);burst ||= s.events.includes('phaseBurst');}
+ assert.equal(burst,true);assert.equal(target.hp,170-46-32);
+ for(let i=0;i<100;i++)E.step(s,dt);
+ assert.equal(target.hp,170-46-32);assert.equal(s.paths.length,0);
+});
