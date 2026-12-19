@@ -94,7 +94,9 @@ function state(next){
    if(info.category){
     b.style.setProperty('--pick',info.color);
     const detail=document.createElement('small');
-    detail.textContent=info.category+'スキル'+(info.next<5?' / 次のランクはLv.'+E.gateFor(s,info.next+1)+'以降':' / 最終ランク');
+    const nextRank=info.next+1,rankTime=E.timeGateFor(s,nextRank);
+    const clockGate=rankTime?'・経過 '+clock(rankTime):'';
+    detail.textContent=info.category+'スキル'+(info.next<5?' / 次はLv.'+E.gateFor(s,nextRank)+clockGate+'以降':' / 最終ランク');
     b.append(detail);
    }else b.style.setProperty('--pick','#b2bad2');
    b.onclick=()=>select(i);return b;

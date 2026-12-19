@@ -58,10 +58,11 @@ const support={
  guard:{name:'予備盾',icon:'⬡',color:'#e1cdff',desc:['1回被弾を防ぎ、24秒で再充填。','再充填が21秒に。','再充填が18秒に。','再充填が15秒に。','再充填が12秒に。']}
 };
 const skills={...builds,...support};
-const skillSlots={short:{attack:[2,5],support:[3,6],ranks:[2,4,8,12,17]},expedition:{attack:[2,6],support:[3,8],ranks:[2,5,10,16,22]}};
+const skillSlots={short:{attack:[2,5],support:[3,6],ranks:[2,4,8,12,17]},expedition:{attack:[2,6],support:[3,8],ranks:[2,5,10,16,20],rankTimes:[0,0,0,0,320]}};
 const buildTier=level=>level>=7?3:level>=4?2:1; // Legacy test-state fallback.
 const tierOf=(s,id)=>s.skillLevels[id]??(s.build===id?s.buildTier:0);
 const gateFor=(s,next)=>skillSlots[s.mode].ranks[next-1]??Infinity;
+const timeGateFor=(s,next)=>skillSlots[s.mode].rankTimes?.[next-1]??0;
 function choiceInfo(s,id){
  if(typeof id==='number')return upgrades[id];
  const key=id.startsWith('train:')?id.slice(6):id,k=skills[key],next=tierOf(s,key)+1;
@@ -226,7 +227,7 @@ function level(s){
  else if(schedule.support.includes(s.level)&&s.supportSkills.length<2){s.choices=supportPool;s.skillOffer='support';}
  else{
   s.skillOffer='train';
-  const candidates=list=>list.filter(k=>tierOf(s,k)<5&&s.level>=gateFor(s,tierOf(s,k)+1)).map(k=>'train:'+k);
+  const candidates=list=>list.filter(k=>tierOf(s,k)<5&&s.level>=gateFor(s,tierOf(s,k)+1)&&s.t+1e-8>=timeGateFor(s,tierOf(s,k)+1)).map(k=>'train:'+k);
   const attack=candidates(s.attackSkills),assist=candidates(s.supportSkills);
   const chosen=[];if(attack.length)chosen.push(pick(attack));if(assist.length)chosen.push(pick(assist));
   const other=attack.concat(assist);
@@ -408,6 +409,6 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
  if(s.t>=s.duration){s.phase=s.mode==='expedition'?'lost':'won';s.events.push(s.phase);return;}
  level(s);
 }
-const api={create,createWorld,step,choose,resize,setView,camera,sectorIndex,spawnPoint,sectors,FIELD,builds,support,skills,skillSlots,tierOf,gateFor,choiceInfo,buildTier,mods,ranks,roll,stats,upgrades,waves,difficulties,DASH_COOLDOWN,PERIOD,DURATION,TAU,clamp,D,isBoss};
+const api={create,createWorld,step,choose,resize,setView,camera,sectorIndex,spawnPoint,sectors,FIELD,builds,support,skills,skillSlots,tierOf,gateFor,timeGateFor,choiceInfo,buildTier,mods,ranks,roll,stats,upgrades,waves,difficulties,DASH_COOLDOWN,PERIOD,DURATION,TAU,clamp,D,isBoss};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.Switch12=api;
 })(globalThis);

@@ -184,16 +184,26 @@ test('two attack and two support slots unlock and coexist through a weapon swap'
  s.t=12-dt;E.step(s,dt,1,0,true,{x:800,y:310});
  assert.notEqual(s.slot,0);assert.ok(s.echoes.length>0);assert.equal(s.paths.length,1);
 });
-test('expedition cap stays locked until level 22, and offers only distinct choices',()=>{
- const s=E.create(960,600,()=>.17,'standard','expedition');s.spawnCd=999;
- const equips={2:'echo',3:'repair',6:'surge',8:'guard'};
- for(let n=2;n<=22;n++){
-  s.xp=s.need;E.step(s,dt);assert.equal(s.level,n);
-  assert.equal(s.choices.length,new Set(s.choices).size);
-  assert.equal(E.choose(s,equips[n]??(s.choices.includes('train:echo')?'train:echo':s.choices.find(x=>typeof x==='number'))),true);
-  if(n<22)assert.ok(E.tierOf(s,'echo')<5);
+test('expedition rank V requires both level 20 and 5:20; early power remains available',()=>{
+ const ready=(t,level,mode='expedition')=>{
+  const s=E.create(960,600,()=>.17,'standard',mode);
+  s.t=t;s.round=Math.floor((t+1e-8)/12);s.spawnCd=999;
+  s.elites=E.D.modes[mode].bossSchedule.filter(b=>b.at<=t).length;
+  s.level=level-1;s.attackSkills=['echo','surge'];s.supportSkills=['repair','guard'];
+  s.skillLevels={echo:4,surge:1,repair:4,guard:1};s.xp=s.need;
+  E.step(s,dt);
+  assert.equal(s.level,level);assert.equal(s.choices.length,new Set(s.choices).size);
+  return s;
+ };
+ for(const s of [ready(319.9,30),ready(321,19)]){
+  assert.ok(!s.choices.includes('train:echo'));assert.ok(!s.choices.includes('train:repair'));
+  assert.ok(s.choices.some(x=>typeof x==='number'));assert.equal(E.choose(s,'train:echo'),false);
  }
- assert.equal(E.tierOf(s,'echo'),5);assert.equal(E.gateFor(s,6),Infinity);
+ const late=ready(320-dt,20);
+ assert.ok(late.choices.includes('train:repair'));assert.equal(E.choose(late,'train:echo'),true);
+ assert.equal(E.tierOf(late,'echo'),5);
+ assert.equal(E.gateFor(late,6),Infinity);
+ assert.ok(ready(130,17,'short').choices.includes('train:echo'));
 });
 test('support collection and repair are active next to an attack skill',()=>{
  const s=quiet();s.skillLevels={echo:1,tractor:2,repair:1};s.hp=50;
