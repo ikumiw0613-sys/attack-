@@ -106,7 +106,7 @@ function hit(s,e,n){
  if(e.hp<=0)return;
  e.hp-=n*s.power*ranks[s.rank].power;e.hit=.095;
  if(e.hp>0)return;
- s.kills++;s.chain++;s.maxChain=Math.max(s.maxChain,s.chain);s.chainLeft=3.6;
+ s.kills++;s.events.push('kill');s.chain++;s.maxChain=Math.max(s.maxChain,s.chain);s.chainLeft=3.6;
  s.score+=Math.round((e.kind===3?750:e.kind===4?180:e.kind===2?130:90)*Math.min(4,1+Math.floor((s.chain-1)/4))*s.tuning.score);
  s.gems.push({x:e.x,y:e.y,value:e.value,core:e.kind===3});
  if(s.fx.length<120)s.fx.push({x:e.x,y:e.y,kind:'pop',color:e.kind===3?'#ffd084':'#ff85c0',life:.26,max:.26});
@@ -207,7 +207,7 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
     }
     s.events.push('enemyShot');e.fire=e.kind===3?2.1:2.7;
    }
-  }else if(ranged&&inside&&d<415&&(e.fire-=dt)<=0){e.wind=e.kind===3?.75:.58;e.angle=Math.atan2(dy,dx);}
+  }else if(ranged&&inside&&d<415&&(e.fire-=dt)<=0){e.wind=e.kind===3?.75:.58;e.angle=Math.atan2(dy,dx);s.events.push('danger');}
   if(d>.01&&e.wind<=0&&(e.kind!==4||!inside||d>154)){e.x+=dx/d*e.speed*dt;e.y+=dy/d*e.speed*dt;}
   e.hit=Math.max(0,e.hit-dt);
   if(d<e.r+10)harm(s,e.damage);
@@ -238,7 +238,7 @@ function step(s,dt,x=0,y=0,dash=false,target=null){
  s.enemies=s.enemies.filter(e=>e.hp>0);s.shots=s.shots.filter(o=>o.life>0);
  for(const g of s.gems){
   const dx=p.x-g.x,dy=p.y-g.y,d=Math.hypot(dx,dy);
-  if(d<19){s.xp+=g.value;s.pickups++;if(g.core){s.cores++;s.events.push('core');}if(s.regen&&s.pickups%10===0)s.hp=Math.min(s.maxHp,s.hp+s.regen);g.value=0;continue;}
+  if(d<19){s.xp+=g.value;s.pickups++;s.events.push('gem');if(g.core){s.cores++;s.events.push('core');}if(s.regen&&s.pickups%10===0)s.hp=Math.min(s.maxHp,s.hp+s.regen);g.value=0;continue;}
   if(d<s.magnet){const n=Math.min(d,(180+(s.magnet-d)*2.2)*dt);g.x+=dx/d*n;g.y+=dy/d*n;}
  }
  s.gems=s.gems.filter(o=>o.value>0);

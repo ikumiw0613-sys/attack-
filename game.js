@@ -2,8 +2,8 @@
 'use strict';
 const E=window.Switch12,$=id=>document.getElementById(id);
 const cv=$('field'),g=cv.getContext('2d'), keys=new Set();
-const nodes=Object.fromEntries(['time','hp','health','xp','level','kills','weapon','rank','stats','cycle','count','panel','eyebrow','title','desc','choices','action','tips','pause','record','switchNotice','sound','dash','dashBar','dashState','score','waveBanner','waveCode','waveTitle','waveMeter','waveNum','waveName','summary','heroSeal','weaponGlyph','core','minimap','sector','supplies','mapNotice','difficulty'].map(id=>[id,$(id)]));
-let s=E.createWorld(960,600),mode='menu',stick=null,mouseAim=null,audio=null,sound=false,last=0,w=960,h=600,scale=1,acc=0,notice='',best=[0,0,0],hudMemo='',dashQueued=false,visualMemo='',lastHit=-9,chosenMode='standard',floorCache=null,mapNotice='',mapUntil=0;
+const nodes=Object.fromEntries(['time','hp','health','xp','level','kills','weapon','rank','stats','cycle','count','panel','eyebrow','title','desc','choices','action','tips','pause','record','switchNotice','sound','music','dash','dashBar','dashState','score','waveBanner','waveCode','waveTitle','waveMeter','waveNum','waveName','summary','heroSeal','weaponGlyph','core','minimap','sector','supplies','mapNotice','difficulty'].map(id=>[id,$(id)]));
+let s=E.createWorld(960,600),mode='menu',stick=null,mouseAim=null,last=0,w=960,h=600,scale=1,acc=0,notice='',best=[0,0,0],hudMemo='',dashQueued=false,visualMemo='',lastHit=-9,chosenMode='standard',floorCache=null,mapNotice='',mapUntil=0;
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 try{const stored=JSON.parse(localStorage.getItem('switch12.best'));if(Array.isArray(stored)&&(stored.length===2||stored.length===3)&&stored.every(n=>Number.isFinite(n)&&n>=0))best=[stored[0],stored[1],stored[2]??0];}catch{}
 const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
@@ -19,23 +19,42 @@ function size(){
  cv.width=Math.round(w*scale);cv.height=Math.round(h*scale);
 }
 if(window.ResizeObserver)new ResizeObserver(size).observe(cv);else window.addEventListener('resize',size);size();
-function beep(freq,end=freq,d=.11,vol=.035,type='sine'){
- if(!sound||!audio||audio.state!=='running')return;
- const t=audio.currentTime,o=audio.createOscillator(),a=audio.createGain();
- o.type=type;o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(end,t+d);
- a.gain.setValueAtTime(.001,t);a.gain.exponentialRampToValueAtTime(vol,t+.012);a.gain.exponentialRampToValueAtTime(.001,t+d);
- o.connect(a);a.connect(audio.destination);o.start(t);o.stop(t+d+.015);
+const soundSystem=window.ColdAudio.createAudio(window.AudioContext||window.webkitAudioContext);
+let soundSettings={fx:true,music:false};
+try{
+ const saved=JSON.parse(localStorage.getItem('switch12.audio'));
+ if(typeof saved?.fx==='boolean'&&typeof saved?.music==='boolean')soundSettings=saved;
+}catch{}
+function soundUI(){
+ nodes.sound.textContent='効果音 '+(soundSettings.fx?'ON':'OFF');
+ nodes.music.textContent='BGM '+(soundSettings.music?'ON':'OFF');
+ nodes.sound.setAttribute('aria-pressed',String(soundSettings.fx));
+ nodes.music.setAttribute('aria-pressed',String(soundSettings.music));
+ soundSystem.setEffects(soundSettings.fx);soundSystem.setMusic(soundSettings.music);
 }
-nodes.sound.onclick=async()=>{
- sound=!sound;
- if(sound){try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)throw new Error();audio??=new Audio();await audio.resume();beep(400,710);}catch{sound=false;}}
- nodes.sound.textContent='音 '+(sound?'ON':'OFF');nodes.sound.setAttribute('aria-pressed',String(sound));
-};
+function toggleSound(key,button){
+ return async()=>{
+  const enabled=!soundSettings[key];soundSettings[key]=enabled;soundUI();
+  if(mode==='playing')button.blur();
+  if(enabled){
+   if(!await soundSystem.unlock()){
+    soundSettings[key]=false;soundUI();
+    button.title='この環境では音を開始できませんでした';
+   }else if(soundSettings[key]){
+    button.removeAttribute('title');if(key==='fx')soundSystem.cue('ui');
+   }
+  }
+  try{localStorage.setItem('switch12.audio',JSON.stringify(soundSettings));}catch{}
+ };
+}
+nodes.sound.onclick=toggleSound('fx',nodes.sound);
+nodes.music.onclick=toggleSound('music',nodes.music);
+soundUI();
 function record(){
  if(s.t>best[0]||s.kills>best[1]||s.score>best[2]){best=[Math.max(s.t,best[0]),Math.max(s.kills,best[1]),Math.max(s.score,best[2])];try{localStorage.setItem('switch12.best',JSON.stringify(best));}catch{}}
 }
 function state(next){
- mode=next;stick=null;keys.clear();acc=0;dashQueued=false;
+ mode=next;stick=null;keys.clear();acc=0;dashQueued=false;soundSystem.setPlaying(next==='playing');
  nodes.panel.hidden=next==='playing';nodes.pause.disabled=next!=='playing'&&next!=='paused';
  nodes.pause.textContent=next==='paused'?'再開':'一時停止';
  nodes.switchNotice.hidden=true;nodes.waveBanner.hidden=true;nodes.mapNotice.hidden=true;nodes.dash.disabled=next!=='playing';nodes.heroSeal.hidden=next!=='menu';
@@ -65,8 +84,8 @@ function state(next){
   nodes.choices.firstElementChild?.focus({preventScroll:true});
  }else if(next!=='menu')nodes.action.focus({preventScroll:true});
 }
-function start(){s=E.createWorld(w,h,Math.random,chosenMode);mapNotice='';mapUntil=0;Object.assign(s,E.roll(s.rng));notice='';hudMemo='';visualMemo='';lastHit=-9;visualMemo='';lastHit=-9;state('playing');beep(370,740,.19);}
-function select(i){if(mode==='upgrade'&&E.choose(s,s.choices[i])){beep(520,880,.17);state(s.phase);}}
+function start(){s=E.createWorld(w,h,Math.random,chosenMode);mapNotice='';mapUntil=0;Object.assign(s,E.roll(s.rng));notice='';hudMemo='';visualMemo='';lastHit=-9;soundSystem.setPlaying(true,true);state('playing');if(soundSettings.fx||soundSettings.music)soundSystem.unlock().then(ok=>{if(ok&&mode==='playing')soundSystem.cue('start');});}
+function select(i){if(mode==='upgrade'&&E.choose(s,s.choices[i])){soundSystem.cue('ui');state(s.phase);}}
 nodes.difficulty.addEventListener('click',event=>{
  const button=event.target.closest('button[data-difficulty]');if(!button)return;
  chosenMode=button.dataset.difficulty;
@@ -391,21 +410,19 @@ function loop(now){
   acc+=frame;
   while(acc>=1/60&&mode==='playing'){
    acc-=1/60;E.step(s,1/60,x,y,dashQueued,aimTarget);dashQueued=false;
-   for(const e of s.events){
-    if(e==='switch'){const m=E.mods[s.slot];const r=E.ranks[s.rank];notice=(s.events.includes('coreUsed')?'CORE UPGRADE / ':'SWITCH / ')+m.name+' · '+r.name;nodes.switchNotice.style.backgroundColor=r.color;beep(330,760+s.rank*125,.19,.06);}
-    if(e==='boss'){notice='WARNING / 大型個体 接近';nodes.switchNotice.style.backgroundColor='#ffd084';s.swapFlash=2;beep(200,72,.45,.07,'triangle');}
-    if(e==='hit'){lastHit=s.t;beep(175,72,.15,.045,'triangle');}
-    if(e==='dash')beep(240,580,.13,.055,'triangle');
-    if(e==='core')beep(450,1100,.25,.06);
+   for(const e of new Set(s.events)){
+    if(e==='switch'){const m=E.mods[s.slot];const r=E.ranks[s.rank];notice=(s.events.includes('coreUsed')?'CORE UPGRADE / ':'SWITCH / ')+m.name+' · '+r.name;nodes.switchNotice.style.backgroundColor=r.color;soundSystem.cue(['switch','rare','epic'][s.rank]);}
+    if(e==='boss'){notice='WARNING / 大型個体 接近';nodes.switchNotice.style.backgroundColor='#ffd084';s.swapFlash=2;soundSystem.cue('boss');}
+    if(e==='hit'){lastHit=s.t;soundSystem.cue('hit');}
+    if(['dash','core','wave','kill','gem','danger','enemyShot','level'].includes(e))soundSystem.cue(e);
     if(e==='sector'&&s.t>=mapUntil){mapNotice=E.sectors[s.sector].tag+' / '+E.sectors[s.sector].name;mapUntil=s.t+1.4;}
-    if(e==='cacheRepair'||e==='cacheXp'){mapNotice=e==='cacheRepair'?'SUPPLY / 体力 +35（上限まで）':'SUPPLY / 経験値 +10';mapUntil=s.t+2.1;beep(300,920,.18,.05);}
-    if(e==='wave')beep(240,490,.22,.037);
-    if(e==='shot'&&s.slot===2)beep(130,55,.19,.027);
+    if(e==='cacheRepair'||e==='cacheXp'){mapNotice=e==='cacheRepair'?'SUPPLY / 体力 +35（上限まで）':'SUPPLY / 経験値 +10';mapUntil=s.t+2.1;soundSystem.cue(e==='cacheRepair'?'repair':'xp');}
+    if(e==='shot')soundSystem.cue(soundSystem.weaponCues[s.slot],s.rank);
    }
-   if(s.phase!=='playing'){if(s.phase==='lost'||s.phase==='won')record();beep(s.phase==='lost'?280:400,s.phase==='lost'?113:830,.24);state(s.phase);}
+   if(s.phase!=='playing'){if(s.phase==='lost'||s.phase==='won'){record();soundSystem.cue(s.phase==='won'?'win':'lost');}state(s.phase);}
   }
  }
- draw();ui();requestAnimationFrame(loop);
+ soundSystem.frame(s.wave);draw();ui();requestAnimationFrame(loop);
 }
 state('menu');requestAnimationFrame(loop);
 })();
